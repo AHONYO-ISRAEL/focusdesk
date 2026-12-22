@@ -1,4 +1,0 @@
-Target dependency graph (2 targets)
-Target 'AllExcludingTests' in project 'Aggregate'
-➜ Explicit dependency on target 'FocusDeck-product' in project 'FocusDeck'
-Target 'FocusDeck-product' in project 'FocusDeck' (no dependencies)

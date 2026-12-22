@@ -1,0 +1,32 @@
+# Swift Package Manager & build artifacts
+.build/
+.swiftpm/
+Packages/
+DerivedData/
+build/
+
+# Xcode user data & generated files
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# SwiftPM resolved pins (optional - keep Package.resolved if you add dependencies later)
+# Package.resolved
+
+# Local editor/IDE files
+.vscode/
+.idea/
+*.swp
+*~

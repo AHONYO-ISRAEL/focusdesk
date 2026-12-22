@@ -53,7 +53,8 @@ struct RootView: View {
                                     withAnimation(Theme.spring) { selectedActivity = a }
                                 },
                                 onQuickCapture: { showQuickCapture = true },
-                                onOpenCommandPalette: { withAnimation(Theme.spring) { showCommandPalette = true } }
+                                onOpenCommandPalette: { withAnimation(Theme.spring) { showCommandPalette = true } },
+                                onOpenSettings: { showSettings = true }
                             )
                         case .activities:
                             ActivitiesView { a in

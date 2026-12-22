@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
 
+/// Visual-first Home screen combining an animated floating Activity Constellation
+/// with a compact daily command center (header, weekly strip, and ~310px daily panel).
 struct HomeView: View {
     enum OverviewScope: String, CaseIterable, Identifiable {
         case today = "Today"
@@ -14,27 +16,30 @@ struct HomeView: View {
     var onSelect: (Activity) -> Void
     var onQuickCapture: () -> Void
     var onOpenCommandPalette: () -> Void
+    var onOpenSettings: () -> Void
 
     @State private var viewedWeekStart: Date = Week.start
     @State private var selectedDay: Weekday = Weekday.today
     @State private var overviewScope: OverviewScope = .today
-    @State private var showFreeLauncher = false
+    @State private var creating = false
     @State private var editing: Activity?
     @State private var configuring: WeeklyActivity?
+    @State private var showFreeLauncher = false
     @State private var toast: String?
 
     private var activePlan: WeeklyPlan? {
         plans.first { Week.isSameWeek($0.weekStart, viewedWeekStart) }
     }
 
-    private var displayedConnections: [WeeklyActivity] {
-        let base: [WeeklyActivity]
-        if overviewScope == .week {
-            base = activePlan?.connections ?? []
-        } else {
-            base = activePlan?.connections(on: selectedDay) ?? []
-        }
-        // Ordering: pinned -> incomplete tasks -> recently used
+    private var weekConnections: [WeeklyActivity] {
+        activePlan?.sortedConnections ?? []
+    }
+
+    private var panelConnections: [WeeklyActivity] {
+        let base: [WeeklyActivity] = overviewScope == .week
+            ? (activePlan?.sortedConnections ?? [])
+            : (activePlan?.connections(on: selectedDay) ?? [])
+
         return base.sorted { lhs, rhs in
             let lPin = lhs.activity?.isPinned ?? false
             let rPin = rhs.activity?.isPinned ?? false
@@ -52,31 +57,64 @@ struct HomeView: View {
         }
     }
 
-    private var totalTasksForScope: Int {
-        displayedConnections.reduce(0) { $0 + $1.tasks.count }
-    }
-
-    private var completedTasksForScope: Int {
-        displayedConnections.reduce(0) { $0 + $1.completedTaskCount }
-    }
-
-    private var progressForScope: Double {
-        guard totalTasksForScope > 0 else { return 0 }
-        return Double(completedTasksForScope) / Double(totalTasksForScope)
+    private var panelTitle: String {
+        if overviewScope == .week {
+            return "Week \(Week.weekNumber(for: viewedWeekStart))"
+        }
+        if Week.isSameWeek(viewedWeekStart, Week.start) && selectedDay == Weekday.today {
+            return "Today · \(selectedDay.fullLabel)"
+        }
+        return selectedDay.fullLabel
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                headerRow
-                weeklyOverviewStrip
-                HStack(alignment: .top, spacing: 18) {
-                    suggestedActivitiesSection
-                    rightRail.frame(width: 280)
-                }
+        VStack(spacing: 12) {
+            compactHeader
+            WeeklyStripView(
+                viewedWeekStart: $viewedWeekStart,
+                selectedDay: $selectedDay,
+                scope: $overviewScope,
+                plan: activePlan
+            )
+
+            HStack(spacing: 14) {
+                ActivityConstellationView(
+                    weekNumber: Week.weekNumber(for: viewedWeekStart),
+                    connections: weekConnections,
+                    overallProgress: activePlan?.progress ?? 0,
+                    onOpenActivity: { onSelect($0) },
+                    onLaunchActivity: { activity, conn in
+                        launch(activity, source: .scheduled, weeklyActivityID: conn.id, trackSession: true)
+                    },
+                    onEditActivity: { editing = $0 },
+                    onConfigureConnection: { configuring = $0 },
+                    onAddActivity: { creating = true }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                DailyActivityPanel(
+                    title: panelTitle,
+                    connections: panelConnections,
+                    onToggleTask: { task in
+                        withAnimation(Theme.spring) {
+                            task.setCompleted(!task.completed)
+                            try? ctx.save()
+                        }
+                    },
+                    onOpenActivity: { onSelect($0) },
+                    onLaunchActivity: { activity, conn in
+                        launch(activity, source: .scheduled, weeklyActivityID: conn.id, trackSession: true)
+                    },
+                    onConfigureConnection: { configuring = $0 },
+                    onStartSomethingElse: { showFreeLauncher = true }
+                )
+                .frame(width: 310)
             }
-            .padding(26)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(.horizontal, 22)
+        .padding(.top, 18)
+        .padding(.bottom, 18)
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
@@ -88,6 +126,21 @@ struct HomeView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .sheet(isPresented: $creating) {
+            ActivityEditor(activity: nil) { newActivity in
+                let plan = activePlan ?? Week.ensurePlan(for: viewedWeekStart, in: ctx)
+                let conn = WeeklyActivity(weeklyPlan: plan, activity: newActivity, selectedDays: [selectedDay])
+                ctx.insert(conn)
+                plan.connections.append(conn)
+                plan.updatedAt = .now
+                try? ctx.save()
+                configuring = conn
+            }
+        }
+        .sheet(item: $editing) { ActivityEditor(activity: $0) }
+        .sheet(item: $configuring) {
+            WeeklyActivityConfigSheet(connection: $0, onEditActivity: { editing = $0 })
+        }
         .sheet(isPresented: $showFreeLauncher) {
             FreeActivityLauncherSheet(
                 onLaunch: { activity, trackSession in
@@ -96,44 +149,70 @@ struct HomeView: View {
                 onOpenWorkspace: { onSelect($0) }
             )
         }
-        .sheet(item: $editing) { ActivityEditor(activity: $0) }
-        .sheet(item: $configuring) { WeeklyActivityConfigSheet(connection: $0, onEditActivity: { editing = $0 }) }
     }
 
-    // MARK: - Greeting & Live Clock
+    // MARK: - Compact Header
 
-    private var headerRow: some View {
+    private var compactHeader: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let now = tl.date
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(greeting(for: now))
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
-                        Text("W\(Week.weekNumber(for: now))")
-                            .font(.caption.bold())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.2), in: Capsule())
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    Text(dateString(for: now))
+            HStack(spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(greeting(for: now))
+                        .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    Text(now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                         .font(.callout)
                         .foregroundStyle(Theme.textDim)
+                    Text("W\(Week.weekNumber(for: now))")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.20), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
                 }
 
                 Spacer()
 
-                // Quick actions
-                HStack(spacing: 8) {
-                    Button(action: onOpenCommandPalette) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "magnifyingglass")
-                            Text("⌘K").font(.caption.bold())
+                // Today / Week switcher
+                HStack(spacing: 2) {
+                    ForEach(OverviewScope.allCases) { scope in
+                        Button {
+                            withAnimation(Theme.spring) {
+                                overviewScope = scope
+                                if scope == .today && Week.isSameWeek(viewedWeekStart, Week.start) {
+                                    selectedDay = Weekday.today
+                                }
+                            }
+                        } label: {
+                            Text(scope.rawValue)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(overviewScope == scope ? Color.accentColor.opacity(0.24) : .clear, in: Capsule())
+                                .foregroundStyle(overviewScope == scope ? .white : Theme.textDim)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Theme.surface.opacity(0.85), in: Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Theme.stroke))
+
+                // Live clock
+                Text(now.formatted(.dateTime.hour().minute()))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.88))
+
+                // Actions
+                HStack(spacing: 6) {
+                    Button(action: onOpenCommandPalette) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                            Text("⌘K").font(.caption2.bold())
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
                         .overlay(Capsule().stroke(Theme.stroke))
                     }
                     .buttonStyle(.plain)
@@ -141,290 +220,28 @@ struct HomeView: View {
 
                     Button(action: onQuickCapture) {
                         Image(systemName: "square.and.pencil")
-                            .padding(8)
-                            .background(Theme.surface.opacity(0.85), in: Circle())
+                            .font(.caption)
+                            .padding(6)
+                            .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().stroke(Theme.stroke))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Quick capture")
-                    .help("Quick capture")
-                }
 
-                // Live local clock
-                Text(timeString(for: now))
-                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Theme.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.stroke))
-            }
-        }
-    }
-
-    // MARK: - Compact Weekly Overview Strip
-
-    private var weeklyOverviewStrip: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Button {
-                    withAnimation(Theme.spring) {
-                        viewedWeekStart = Week.shift(viewedWeekStart, byWeeks: -1)
-                    }
-                } label: {
-                    Image(systemName: "chevron.left").frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Previous week")
-
-                Text("W\(Week.weekNumber(for: viewedWeekStart))")
-                    .font(.caption.bold())
-                    .foregroundStyle(Theme.textDim)
-                    .frame(width: 34)
-
-                Button {
-                    withAnimation(Theme.spring) {
-                        viewedWeekStart = Week.shift(viewedWeekStart, byWeeks: 1)
-                    }
-                } label: {
-                    Image(systemName: "chevron.right").frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Next week")
-            }
-
-            // 7-day horizontal strip with activity color dots
-            HStack(spacing: 8) {
-                ForEach(Weekday.allCases) { day in
-                    let isToday = Week.isSameWeek(viewedWeekStart, Week.start) && day == Weekday.today
-                    let isSelected = overviewScope == .today && selectedDay == day
-                    let dayConns = activePlan?.connections(on: day) ?? []
-
-                    Button {
-                        withAnimation(Theme.spring) {
-                            overviewScope = .today
-                            selectedDay = day
-                        }
-                    } label: {
-                        VStack(spacing: 6) {
-                            Text(day.shortLabel.uppercased())
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(0.6)
-                                .foregroundStyle(isToday ? Color.accentColor : (isSelected ? .white : Theme.textDim))
-
-                            HStack(spacing: 3) {
-                                if dayConns.isEmpty {
-                                    Circle()
-                                        .fill(Color.white.opacity(0.10))
-                                        .frame(width: 6, height: 6)
-                                } else {
-                                    ForEach(dayConns.prefix(4)) { conn in
-                                        let tint = Color(hex: conn.activity?.accentHex ?? Theme.primaryHex)
-                                        Circle()
-                                            .fill(conn.progress >= 1 ? tint : tint.opacity(0.75))
-                                            .frame(width: 7, height: 7)
-                                            .overlay(
-                                                Circle().stroke(.white, lineWidth: conn.progress >= 1 ? 1 : 0)
-                                            )
-                                    }
-                                }
-                            }
-                            .frame(height: 10)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(isSelected ? Color.accentColor.opacity(0.20) : (isToday ? Color.accentColor.opacity(0.08) : .clear))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(isSelected ? Color.accentColor.opacity(0.65) : (isToday ? Color.accentColor.opacity(0.32) : .clear), lineWidth: 1)
-                        )
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape")
+                            .font(.caption)
+                            .padding(6)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Theme.stroke))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Settings")
                 }
-            }
-
-            // Today / Week switcher
-            HStack(spacing: 2) {
-                ForEach(OverviewScope.allCases) { scope in
-                    Button {
-                        withAnimation(Theme.spring) {
-                            overviewScope = scope
-                            if scope == .today && Week.isSameWeek(viewedWeekStart, Week.start) {
-                                selectedDay = Weekday.today
-                            }
-                        }
-                    } label: {
-                        Text(scope.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(overviewScope == scope ? Color.accentColor.opacity(0.22) : .clear, in: Capsule())
-                            .foregroundStyle(overviewScope == scope ? .white : Theme.textDim)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(3)
-            .background(Theme.bg.opacity(0.55), in: Capsule())
-
-            // Compact weekly progress ring
-            HStack(spacing: 6) {
-                ProgressRing(value: activePlan?.progress ?? 0, color: .accentColor, lineWidth: 3.5)
-                    .frame(width: 28, height: 28)
-                Text("\(Int((activePlan?.progress ?? 0) * 100))%")
-                    .font(.caption.bold().monospacedDigit())
-                    .foregroundStyle(Theme.textDim)
+                .foregroundStyle(Theme.textDim)
             }
         }
-        .card(padding: 12)
     }
-
-    // MARK: - Suggested Activities
-
-    private var suggestedActivitiesSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(overviewScope == .week ? "This week" : (selectedDay == Weekday.today && Week.isSameWeek(viewedWeekStart, Week.start) ? "Today's activities" : selectedDay.fullLabel))
-                    .font(.headline)
-                Spacer()
-                Button {
-                    showFreeLauncher = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus")
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                            .frame(width: 20, height: 20)
-                            .background(Color.accentColor, in: Circle())
-                            .shadow(color: Color.accentColor.opacity(0.6), radius: 8)
-                        Text("Start something else")
-                            .font(.callout.weight(.medium))
-                    }
-                    .padding(.leading, 6)
-                    .padding(.trailing, 12)
-                    .padding(.vertical, 5)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
-                    .overlay(Capsule().stroke(Color.accentColor.opacity(0.35)))
-                }
-                .buttonStyle(.plain)
-            }
-
-            if displayedConnections.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "sparkles")
-                        .font(.title)
-                        .foregroundStyle(Color.accentColor.opacity(0.8))
-                    Text("Nothing scheduled for \(overviewScope == .week ? "this week" : selectedDay.fullLabel)")
-                        .font(.callout.weight(.medium))
-                    Button("Start a free activity") {
-                        showFreeLauncher = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, minHeight: 200)
-                .card()
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 14)], spacing: 14) {
-                    ForEach(displayedConnections) { conn in
-                        if let activity = conn.activity {
-                            ActivityFolderTile(
-                                activity: activity,
-                                progress: conn.progress,
-                                taskBadge: "\(conn.completedTaskCount)/\(conn.tasks.count) tasks",
-                                onOpen: { onSelect(activity) },
-                                onLaunch: {
-                                    launch(activity, source: .scheduled, weeklyActivityID: conn.id, trackSession: true)
-                                }
-                            )
-                            .contextMenu {
-                                Button("Launch workspace") {
-                                    launch(activity, source: .scheduled, weeklyActivityID: conn.id, trackSession: true)
-                                }
-                                Button("Open workspace") { onSelect(activity) }
-                                Button("Configure this week…") { configuring = conn }
-                                Button(activity.isPinned ? "Unpin" : "Pin to top") {
-                                    activity.isPinned.toggle()
-                                    try? ctx.save()
-                                }
-                                Divider()
-                                Button("Edit activity…") { editing = activity }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Right Rail (Compact Daily Progress + Focus Timer)
-
-    private var rightRail: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Compact daily progress
-            HStack(spacing: 14) {
-                ZStack {
-                    ProgressRing(value: progressForScope, color: .accentColor, lineWidth: 6)
-                    Text("\(Int(progressForScope * 100))%")
-                        .font(.caption.bold().monospacedDigit())
-                }
-                .frame(width: 58, height: 58)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(overviewScope == .week ? "Weekly progress" : "Daily progress")
-                        .font(.callout.weight(.semibold))
-                    Text("\(completedTasksForScope) completed")
-                        .font(.caption)
-                        .foregroundStyle(Color.accentColor)
-                    Text("\(max(0, totalTasksForScope - completedTasksForScope)) remaining")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textDim)
-                }
-                Spacer()
-            }
-            .card(tint: .accentColor)
-
-            // Active shared tasks quick checklist
-            let activeTasks = displayedConnections.flatMap { conn in
-                conn.sortedTasks.map { (conn, $0) }
-            }
-            if !activeTasks.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Shared tasks").font(.caption.bold()).foregroundStyle(Theme.textDim)
-                    ForEach(activeTasks.prefix(8), id: \.1.id) { conn, task in
-                        let tint = Color(hex: conn.activity?.accentHex ?? Theme.primaryHex)
-                        Button {
-                            withAnimation(Theme.spring) {
-                                task.setCompleted(!task.completed)
-                                try? ctx.save()
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                                    .font(.caption)
-                                    .foregroundStyle(task.completed ? tint : Theme.textDim)
-                                Text(task.title)
-                                    .font(.caption)
-                                    .strikethrough(task.completed)
-                                    .foregroundStyle(task.completed ? Theme.textDim : .primary)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .card()
-            }
-
-            TimerCard()
-        }
-    }
-
-    // MARK: - Formatting & Actions
 
     private func greeting(for date: Date) -> String {
         let hour = Calendar.current.component(.hour, from: date)
@@ -434,14 +251,6 @@ struct HomeView: View {
         case 18..<22: return "Good evening"
         default: return "Good night"
         }
-    }
-
-    private func dateString(for date: Date) -> String {
-        date.formatted(.dateTime.weekday(.wide).month(.wide).day())
-    }
-
-    private func timeString(for date: Date) -> String {
-        date.formatted(.dateTime.hour().minute().second())
     }
 
     private func launch(_ activity: Activity, source: SessionSource, weeklyActivityID: UUID?, trackSession: Bool) {
