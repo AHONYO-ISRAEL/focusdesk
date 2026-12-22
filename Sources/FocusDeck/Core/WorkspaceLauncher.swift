@@ -47,6 +47,16 @@ struct LaunchResult: Identifiable {
             config.activates = true
             do { _ = try await ws.open([dir], withApplicationAt: term, configuration: config); return nil }
             catch { return error.localizedDescription }
+        case .shortcut:
+            if let s = r.url, !s.isEmpty, let url = URL(string: s) {
+                return ws.open(url) ? nil : "Could not open shortcut URL"
+            }
+            if let url = resolve(r) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return ws.open(url) ? nil : "Could not open shortcut target"
+            }
+            return "Shortcut target not configured"
         }
     }
 

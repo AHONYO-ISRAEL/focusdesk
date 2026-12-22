@@ -5,8 +5,10 @@
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/FocusDeckApp.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Models/Models.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Models/SampleData.swift
+/Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/ActivitiesView.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/ActivityDetailView.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/ActivityEditor.swift
+/Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/CommandPaletteView.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/HistoryView.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/HomeView.swift
 /Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/MenuBarView.swift

@@ -113,8 +113,17 @@ struct ActivityEditor: View {
         a.title = trimmedTitle; a.category = trimmedCategory.isEmpty ? nil : trimmedCategory; a.weeklyObjective = trimmedObjective.isEmpty ? nil : trimmedObjective
         a.icon = icon; a.accentHex = hex; a.timerMinutes = minutes; a.autoStartTimer = autoStart; a.updatedAt = .now
 
-        if res.isEmpty { if let w = a.workspace { ctx.delete(w); a.workspace = nil } }
-        else {
+        if res.isEmpty {
+            // Every activity owns a persistent workspace so resources can be added later.
+            if a.workspace == nil {
+                let w = Workspace(name: trimmedTitle)
+                ctx.insert(w)
+                a.workspace = w
+            } else {
+                a.workspace?.name = trimmedTitle
+                a.workspace?.updatedAt = .now
+            }
+        } else {
             let ws = a.workspace ?? { let w = Workspace(name: trimmedTitle); ctx.insert(w); a.workspace = w; return w }()
             ws.name = trimmedTitle; ws.updatedAt = .now
             for r in Array(ws.resources) { ctx.delete(r) }

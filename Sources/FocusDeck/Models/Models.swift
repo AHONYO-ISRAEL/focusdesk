@@ -4,7 +4,18 @@ import SwiftData
 enum ActivityStatus: String, Codable { case planned, inProgress, completed, carriedForward }
 
 enum ResourceType: String, Codable, CaseIterable {
-    case application, file, folder, website, note, terminalProfile
+    case application, file, folder, website, note, terminalProfile, shortcut
+    var label: String {
+        switch self {
+        case .application: "App"
+        case .file: "File"
+        case .folder: "Folder"
+        case .website: "Website"
+        case .note: "Note"
+        case .terminalProfile: "Terminal"
+        case .shortcut: "Shortcut"
+        }
+    }
     var symbol: String {
         switch self {
         case .application: "app.fill"
@@ -13,8 +24,13 @@ enum ResourceType: String, Codable, CaseIterable {
         case .website: "globe"
         case .note: "note.text"
         case .terminalProfile: "terminal.fill"
+        case .shortcut: "bolt.fill"
         }
     }
+}
+
+enum SessionSource: String, Codable {
+    case scheduled, free
 }
 
 enum Weekday: String, Codable, CaseIterable, Identifiable, Comparable {
@@ -144,10 +160,13 @@ enum WeekTemplateKind: String, Codable, CaseIterable, Identifiable {
     var statusRaw = ActivityStatus.planned.rawValue
     var timerMinutes: Int = 25
     var autoStartTimer = false
+    var isPinned = false
+    var lastOpenedAt: Date?
     var weekStart: Date          // retained for legacy schema compatibility
     var workspace: Workspace?
     @Relationship(deleteRule: .cascade, inverse: \TaskItem.activity) var tasks: [TaskItem] = []
     @Relationship(deleteRule: .nullify, inverse: \WeeklyActivity.activity) var weeklyConnections: [WeeklyActivity] = []
+    @Relationship(deleteRule: .nullify, inverse: \ActivitySession.activity) var sessions: [ActivitySession] = []
     var createdAt = Date()
     var updatedAt = Date()
 
@@ -358,6 +377,31 @@ enum WeekTemplateKind: String, Codable, CaseIterable, Identifiable {
         self.selectedDaysRaw = Array(Set(selectedDays)).sorted().map(\.rawValue)
         self.defaultTaskTitles = defaultTaskTitles
         self.notes = notes
+    }
+}
+
+@Model final class ActivitySession {
+    var id = UUID()
+    var activity: Activity?
+    var startedAt: Date
+    var endedAt: Date?
+    var sourceRaw: String = SessionSource.free.rawValue
+    var weeklyActivityID: UUID?
+
+    var source: SessionSource {
+        get { SessionSource(rawValue: sourceRaw) ?? .free }
+        set { sourceRaw = newValue.rawValue }
+    }
+
+    var durationSeconds: TimeInterval {
+        (endedAt ?? .now).timeIntervalSince(startedAt)
+    }
+
+    init(activity: Activity?, source: SessionSource, weeklyActivityID: UUID? = nil, startedAt: Date = .now) {
+        self.activity = activity
+        self.sourceRaw = source.rawValue
+        self.weeklyActivityID = weeklyActivityID
+        self.startedAt = startedAt
     }
 }
 

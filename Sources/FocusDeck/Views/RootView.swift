@@ -2,53 +2,210 @@ import SwiftUI
 import SwiftData
 
 enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", plan = "Plan", workspaces = "Workspaces", history = "History", settings = "Settings"
+    case home = "Home"
+    case activities = "Activities"
+    case planning = "Planning"
+    case history = "History"
+
     var id: String { rawValue }
-    var symbol: String { ["house.fill", "calendar", "square.stack.3d.up.fill", "clock.arrow.circlepath", "gearshape.fill"][Section.allCases.firstIndex(of: self)!] }
+    var symbol: String {
+        switch self {
+        case .home: "house.fill"
+        case .activities: "folder.fill"
+        case .planning: "calendar"
+        case .history: "chart.xyaxis.line"
+        }
+    }
 }
 
 struct RootView: View {
     @State private var section: Section = .home
-    @State private var selected: Activity?
+    @State private var selectedActivity: Activity?
+    @State private var detailReturnLabel = "Home"
+    @State private var showCommandPalette = false
+    @State private var showQuickCapture = false
+    @State private var showSettings = false
+    @State private var creatingActivity = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 6) {
-                ForEach(Section.allCases) { s in
-                    Button { withAnimation(Theme.spring) { section = s; selected = nil } } label: {
-                        Label(s.rawValue, systemImage: s.symbol)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12).padding(.vertical, 9)
-                            .background(section == s ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .foregroundStyle(section == s ? Color.accentColor : Theme.textDim)
-                    }.buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            .padding(14).padding(.top, 28).frame(width: 190)
-            .background(Theme.surface.opacity(0.6))
+        ZStack {
+            DotGridBackground()
 
-            Group {
-                switch section {
-                case .home:
-                    if let a = selected { ActivityDetailView(activity: a, back: { withAnimation(Theme.spring) { selected = nil } }) }
-                    else { HomeView(onSelect: { a in withAnimation(Theme.spring) { selected = a } }) }
-                case .plan: WeekPlannerView()
-                case .workspaces: WorkspacesView()
-                case .history: HistoryView()
-                case .settings: SettingsView()
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: 196)
+                    .background(Theme.surface.opacity(0.62))
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Theme.stroke).frame(width: 1)
+                    }
+
+                Group {
+                    if let a = selectedActivity {
+                        ActivityDetailView(activity: a, backLabel: detailReturnLabel) {
+                            withAnimation(Theme.spring) { selectedActivity = nil }
+                        }
+                    } else {
+                        switch section {
+                        case .home:
+                            HomeView(
+                                onSelect: { a in
+                                    detailReturnLabel = "Home"
+                                    withAnimation(Theme.spring) { selectedActivity = a }
+                                },
+                                onQuickCapture: { showQuickCapture = true },
+                                onOpenCommandPalette: { withAnimation(Theme.spring) { showCommandPalette = true } }
+                            )
+                        case .activities:
+                            ActivitiesView { a in
+                                detailReturnLabel = "Activities"
+                                withAnimation(Theme.spring) { selectedActivity = a }
+                            }
+                        case .planning:
+                            WeekPlannerView()
+                        case .history:
+                            HistoryView()
+                        }
+                    }
                 }
+                .transition(.opacity.combined(with: .scale(scale: 0.99)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.98)))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if showCommandPalette {
+                CommandPaletteView(
+                    isPresented: $showCommandPalette,
+                    onNavigate: { target in
+                        withAnimation(Theme.spring) {
+                            section = target
+                            selectedActivity = nil
+                        }
+                    },
+                    onOpenActivity: { activity in
+                        detailReturnLabel = section.rawValue
+                        withAnimation(Theme.spring) { selectedActivity = activity }
+                    },
+                    onQuickCapture: { showQuickCapture = true },
+                    onNewActivity: { creatingActivity = true },
+                    onOpenSettings: { showSettings = true }
+                )
+                .transition(.opacity)
+            }
         }
-        .background(Theme.bg.ignoresSafeArea())
+        // Hidden shortcut trigger for Command+K
+        .background {
+            Button("") {
+                withAnimation(Theme.spring) { showCommandPalette.toggle() }
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            .opacity(0)
+        }
+        .sheet(isPresented: $showQuickCapture) { QuickCaptureSheet() }
+        .sheet(isPresented: $creatingActivity) { ActivityEditor(activity: nil) }
+        .sheet(isPresented: $showSettings) {
+            VStack(spacing: 0) {
+                SettingsView()
+                Divider().overlay(Theme.stroke)
+                HStack {
+                    Spacer()
+                    Button("Done") { showSettings = false }.buttonStyle(.borderedProminent)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+            }
+            .frame(width: 580, height: 420)
+            .background(Theme.bg)
+        }
     }
-}
 
-struct PlaceholderView: View {
-    let title: String; let note: String
-    var body: some View {
-        VStack(spacing: 6) { Text(title).font(.title2.bold()); Text(note).foregroundStyle(Theme.textDim) }
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.25))
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color.accentColor)
+                }
+                .frame(width: 26, height: 26)
+                Text("FocusDeck")
+                    .font(.callout.weight(.bold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 26)
+            .padding(.bottom, 14)
+
+            ForEach(Section.allCases) { s in
+                let isActive = (selectedActivity == nil && section == s)
+                Button {
+                    withAnimation(Theme.spring) {
+                        section = s
+                        selectedActivity = nil
+                    }
+                } label: {
+                    Label(s.rawValue, systemImage: s.symbol)
+                        .font(.callout.weight(.medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            isActive ? Color.accentColor.opacity(0.18) : .clear,
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(isActive ? Color.accentColor.opacity(0.32) : .clear, lineWidth: 1)
+                        )
+                        .foregroundStyle(isActive ? Color.white : Theme.textDim)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+
+            Divider().overlay(Theme.stroke).padding(.vertical, 6)
+
+            // Global actions
+            Button {
+                withAnimation(Theme.spring) { showCommandPalette = true }
+            } label: {
+                HStack {
+                    Label("Search", systemImage: "magnifyingglass")
+                    Spacer()
+                    Text("⌘K").font(.caption2.bold()).foregroundStyle(Theme.textMuted)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.textDim)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Theme.bg.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.stroke))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 6) {
+                Button { showQuickCapture = true } label: {
+                    Image(systemName: "square.and.pencil")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(Theme.bg.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Quick capture")
+                .help("Quick capture")
+
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(Theme.bg.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+                .help("Settings")
+            }
+            .foregroundStyle(Theme.textDim)
+        }
+        .padding(14)
     }
 }

@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try! ModelContainer(
             for: Activity.self, TaskItem.self, Workspace.self, Resource.self,
             WeeklyPlan.self, WeeklyActivity.self, WeeklyTask.self,
-            WeekTemplate.self, TemplateActivity.self
+            WeekTemplate.self, TemplateActivity.self, ActivitySession.self
         )
     }()
     @AppStorage("accentHex") private var accentHex = Theme.accents[0]

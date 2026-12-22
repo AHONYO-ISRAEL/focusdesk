@@ -37,15 +37,15 @@ enum SampleData {
         ]
 
         let a1 = Activity(title: "Courtya", category: "Software Development", icon: "hammer.fill",
-                          accentHex: "#7C9CFF", objective: "Make progress on the insurance management platform.", weekStart: w)
+                          accentHex: "#A78BFA", objective: "Make progress on the insurance management platform.", weekStart: w)
         a1.workspace = courtyaWS
 
         let a2 = Activity(title: "Data Science", category: "Learning", icon: "chart.xyaxis.line",
-                          accentHex: "#5EEAD4", objective: "Continue ML learning and finish practical exercises.", weekStart: w)
+                          accentHex: "#22D3EE", objective: "Continue ML learning and finish practical exercises.", weekStart: w)
         a2.workspace = dsWS
 
         let a3 = Activity(title: "Blender", category: "Creative Learning", icon: "cube.fill",
-                          accentHex: "#F9A8D4", objective: "Practice 3D modeling with one small exercise.", weekStart: w)
+                          accentHex: "#F472B6", objective: "Practice 3D modeling with one small exercise.", weekStart: w)
         a3.workspace = blWS
 
         [courtyaWS, dsWS, blWS].forEach(ctx.insert)

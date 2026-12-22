@@ -76,6 +76,16 @@
     "swift-dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/SampleData.swiftdeps",
     "swiftmodule" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/SampleData~partial.swiftmodule"
   },
+  "/Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/ActivitiesView.swift" : {
+    "const-values" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.swiftconstvalues",
+    "dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.d",
+    "diagnostics" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.dia",
+    "index-unit-output-path" : "/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.o",
+    "llvm-bc" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.bc",
+    "object" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.o",
+    "swift-dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView.swiftdeps",
+    "swiftmodule" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivitiesView~partial.swiftmodule"
+  },
   "/Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/ActivityDetailView.swift" : {
     "const-values" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivityDetailView.swiftconstvalues",
     "dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivityDetailView.d",
@@ -95,6 +105,16 @@
     "object" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivityEditor.o",
     "swift-dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivityEditor.swiftdeps",
     "swiftmodule" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/ActivityEditor~partial.swiftmodule"
+  },
+  "/Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/CommandPaletteView.swift" : {
+    "const-values" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.swiftconstvalues",
+    "dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.d",
+    "diagnostics" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.dia",
+    "index-unit-output-path" : "/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.o",
+    "llvm-bc" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.bc",
+    "object" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.o",
+    "swift-dependencies" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView.swiftdeps",
+    "swiftmodule" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/CommandPaletteView~partial.swiftmodule"
   },
   "/Users/israel/Dev/concepts/FocusDeck/Sources/FocusDeck/Views/HistoryView.swift" : {
     "const-values" : "/Users/israel/Dev/concepts/FocusDeck/.build/out/Intermediates.noindex/FocusDeck.build/Debug/FocusDeck-p.build/Objects-normal/arm64/HistoryView.swiftconstvalues",
