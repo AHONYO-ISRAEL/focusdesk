@@ -19,8 +19,10 @@ struct MonthlyObjectiveEditorSheet: View {
     @State private var priority: ObjectivePriority?
     @State private var status: ObjectiveStatus = .notStarted
     @State private var confirmDelete = false
+    @State private var validationError: String?
 
     private var currentMonthKey: MonthKey { MonthKey(year: plan.year, month: plan.month) }
+    private var isNew: Bool { objective == nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -53,8 +55,30 @@ struct MonthlyObjectiveEditorSheet: View {
 
             Toggle("Target date", isOn: $hasTargetDate)
             if hasTargetDate {
-                DatePicker("Date", selection: $targetDate, displayedComponents: .date)
+                if isNew {
+                    DatePicker(
+                        "Target date",
+                        selection: $targetDate,
+                        in: PlanningDateValidator.startOfToday()...,
+                        displayedComponents: .date
+                    )
                     .labelsHidden()
+                    .onChange(of: targetDate) { _, newVal in
+                        validationError = PlanningDateValidator.validateDateOnly(newVal)?.errorDescription
+                    }
+                    Text("Past dates are disabled. Target dates are deadlines in \(PlanningDateValidator.currentTimeZoneAbbreviation).")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textMuted)
+                } else {
+                    DatePicker("Target date", selection: $targetDate, displayedComponents: .date)
+                        .labelsHidden()
+                }
+            }
+
+            if let validationError {
+                Label(validationError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
 
             if let objective {
@@ -139,6 +163,12 @@ struct MonthlyObjectiveEditorSheet: View {
     private func save() {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
+        if isNew && hasTargetDate,
+           let err = PlanningDateValidator.validateDateOnly(targetDate) {
+            validationError = err.errorDescription
+            return
+        }
+        validationError = nil
         let cleanDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let objective {
@@ -186,7 +216,9 @@ struct MonthlyEventEditorSheet: View {
     @State private var startTime = Date()
     @State private var endTime = Date()
     @State private var colorHex = "#FBBF24"
+    @State private var validationError: String?
 
+    private var isNew: Bool { event == nil }
     private let palette = ["#FBBF24", "#A78BFA", "#22D3EE", "#5EEAD4", "#F472B6", "#F87171"]
 
     var body: some View {
@@ -197,13 +229,35 @@ struct MonthlyEventEditorSheet: View {
             TextField("Event title", text: $title)
             TextField("Description (optional)", text: $descriptionText)
 
-            DatePicker("Date", selection: $date, displayedComponents: .date)
+            if isNew {
+                DatePicker("Date", selection: $date, in: PlanningDateValidator.startOfToday()..., displayedComponents: .date)
+                    .onChange(of: date) { _, _ in revalidate() }
+            } else {
+                DatePicker("Date", selection: $date, displayedComponents: .date)
+                    .onChange(of: date) { _, _ in revalidate() }
+            }
             Toggle("All day", isOn: $isAllDay)
+                .onChange(of: isAllDay) { _, _ in revalidate() }
             if !isAllDay {
                 HStack(spacing: 12) {
                     DatePicker("Start", selection: $startTime, displayedComponents: .hourAndMinute)
+                        .onChange(of: startTime) { _, _ in revalidate() }
                     DatePicker("End", selection: $endTime, displayedComponents: .hourAndMinute)
+                        .onChange(of: endTime) { _, _ in revalidate() }
                 }
+                Text("Timezone: \(PlanningDateValidator.currentTimeZoneAbbreviation) · \(PlanningDateValidator.currentDayGuidance)")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            } else if isNew {
+                Text("Past dates are disabled. Today and future dates are available.")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+
+            if let validationError {
+                Label(validationError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
 
             HStack(spacing: 10) {
@@ -257,9 +311,27 @@ struct MonthlyEventEditorSheet: View {
         }
     }
 
+    private func revalidate() {
+        guard isNew else {
+            validationError = nil
+            return
+        }
+        if isAllDay {
+            validationError = PlanningDateValidator.validateDateOnly(date)?.errorDescription
+        } else {
+            let start = PlanningDateValidator.combining(day: date, time: startTime)
+            let end = PlanningDateValidator.combining(day: date, time: endTime)
+            validationError = PlanningDateValidator.validateTimedRange(start: start, end: end)?.errorDescription
+        }
+    }
+
     private func save() {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
+        if isNew {
+            revalidate()
+            if validationError != nil { return }
+        }
         let cleanDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let event {

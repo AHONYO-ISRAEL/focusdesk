@@ -11,10 +11,13 @@ struct HomeView: View {
     }
 
     @Query(sort: \WeeklyPlan.weekStart, order: .reverse) private var plans: [WeeklyPlan]
+    @Query(sort: \MonthlyPlan.year, order: .reverse) private var monthlyPlans: [MonthlyPlan]
+    @Query(sort: \WeeklyTask.createdAt) private var allWeeklyTasks: [WeeklyTask]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @Environment(\.modelContext) private var ctx
 
     var onSelect: (Activity) -> Void
+    var onOpenMonthPlanning: () -> Void = {}
     var onQuickCapture: () -> Void
     var onOpenCommandPalette: () -> Void
     var onOpenSettings: () -> Void
@@ -93,22 +96,38 @@ struct HomeView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                DailyActivityPanel(
-                    title: panelTitle,
-                    connections: panelConnections,
-                    onToggleTask: { task in
-                        withAnimation(Theme.spring) {
-                            task.setCompleted(!task.completed)
-                            try? ctx.save()
+                VStack(spacing: 12) {
+                    MonthlyOverviewCard(
+                        snapshot: MonthlyOverviewProvider.snapshot(
+                            for: MonthKey.current(),
+                            plans: monthlyPlans,
+                            weeklyPlans: plans,
+                            tasks: allWeeklyTasks
+                        ),
+                        onOpenMonth: onOpenMonthPlanning,
+                        onCreatePlan: {
+                            _ = MonthlyPlanningService.createPlan(for: MonthKey.current(), in: ctx)
+                            onOpenMonthPlanning()
                         }
-                    },
-                    onOpenActivity: { onSelect($0) },
-                    onLaunchActivity: { activity, conn in
-                        launch(activity, source: .scheduled, weeklyActivityID: conn.id, trackSession: true)
-                    },
-                    onConfigureConnection: { configuring = $0 },
-                    onStartSomethingElse: { showFreeLauncher = true }
-                )
+                    )
+
+                    DailyActivityPanel(
+                        title: panelTitle,
+                        connections: panelConnections,
+                        onToggleTask: { task in
+                            withAnimation(Theme.spring) {
+                                task.setCompleted(!task.completed)
+                                try? ctx.save()
+                            }
+                        },
+                        onOpenActivity: { onSelect($0) },
+                        onLaunchActivity: { activity, conn in
+                            launch(activity, source: .scheduled, weeklyActivityID: conn.id, trackSession: true)
+                        },
+                        onConfigureConnection: { configuring = $0 },
+                        onStartSomethingElse: { showFreeLauncher = true }
+                    )
+                }
                 .frame(width: 310)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -202,7 +221,7 @@ struct HomeView: View {
                 // Live clock
                 Text(now.formatted(.dateTime.hour().minute()))
                     .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.88))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.88))
 
                 // Actions
                 HStack(spacing: 6) {

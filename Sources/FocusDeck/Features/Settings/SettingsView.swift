@@ -8,13 +8,20 @@ struct SettingsView: View {
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @Environment(\.modelContext) private var ctx
 
-    @AppStorage("accentHex") private var accentHex = Theme.accents[0]
-    @AppStorage("appearanceMode") private var appearanceMode = "dark"
     @AppStorage(DesktopManager.launchInNewDesktopKey) private var launchInNewDesktop = true
     @AppStorage(Week.weekStartKey) private var weekStartWeekday = 2
     @AppStorage("defaultTimerMinutes") private var defaultTimerMinutes = 25
+    @AppStorage(AppearanceSettings.themeModeKey) private var themeModeRaw = ThemeMode.system.rawValue
+    @AppStorage(AppearanceSettings.accentHexKey) private var accentHex = "#A78BFA"
+    @AppStorage(AppearanceSettings.gradientsEnabledKey) private var gradientsEnabled = true
+    @AppStorage(AppearanceSettings.reduceTransparencyKey) private var reduceTransparency = false
+    @AppStorage(NavigationHistoryCoordinator.trackpadGesturesKey) private var trackpadGesturesEnabled = true
 
-    @State private var hasAccessibility = DesktopManager.hasAccessibilityPermission
+    private let appearance = AppearanceSettings.shared
+    private let nav = NavigationHistoryCoordinator.shared
+    private let notifications = NotificationService.shared
+
+    @State private var hasAccessibility = false
     @State private var editName = ""
     @State private var editUsername = ""
     @State private var avatarKind: AvatarKind = .initials
@@ -27,31 +34,28 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var widgetSyncMessage: String?
 
-    private let notifications = NotificationService.shared
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Settings").font(.system(size: 28, weight: .bold, design: .rounded))
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Settings").font(.system(size: 26, weight: .bold, design: .rounded))
 
                 profileSection
                 appearanceSection
+                navigationSection
                 generalSection
                 planningSection
                 timerSection
                 notificationsSection
                 widgetsSection
-                menuBarSection
                 dataSection
                 aboutSection
             }
-            .padding(26)
+            .padding(24)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
-            hasAccessibility = DesktopManager.hasAccessibilityPermission
             loadProfile()
-            Task { await notifications.refreshStatus() }
+            hasAccessibility = DesktopManager.hasAccessibilityPermission
         }
         .confirmationDialog(
             "Reset all local FocusDeck data?",
@@ -82,7 +86,7 @@ struct SettingsView: View {
                     avatarPreset: avatarPreset,
                     avatarFilename: existingFilename,
                     previewImage: pickedImage,
-                    size: 56
+                    size: 52
                 )
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -106,7 +110,7 @@ struct SettingsView: View {
                                     Image(systemName: preset.symbol).font(.system(size: 9)).foregroundStyle(.white)
                                 }
                                 .frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(.white, lineWidth: avatarKind == .abstract && avatarPreset == preset.id ? 2 : 0))
+                                .overlay(Circle().stroke(Theme.textPrimary, lineWidth: avatarKind == .abstract && avatarPreset == preset.id ? 2 : 0))
                             }
                             .buttonStyle(.plain)
                             .help(preset.label)
@@ -138,23 +142,64 @@ struct SettingsView: View {
     }
 
     private var appearanceSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Appearance").font(.headline)
-            Picker("Theme", selection: $appearanceMode) {
-                Text("Dark").tag("dark")
-                Text("System").tag("system")
-                Text("Light").tag("light")
+
+            Picker("Theme", selection: $themeModeRaw) {
+                ForEach(ThemeMode.allCases) { mode in
+                    Text(mode.label).tag(mode.rawValue)
+                }
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 260)
+            .onChange(of: themeModeRaw) { _, newValue in
+                appearance.themeMode = ThemeMode(rawValue: newValue) ?? .system
+            }
 
-            HStack(spacing: 12) {
-                ForEach(Theme.accents, id: \.self) { hex in
-                    Circle().fill(Color(hex: hex)).frame(width: 26, height: 26)
-                        .overlay(Circle().stroke(.white, lineWidth: accentHex == hex ? 2 : 0))
-                        .onTapGesture { withAnimation(Theme.spring) { accentHex = hex } }
+            HStack(spacing: 10) {
+                Text("Accent").font(.caption).foregroundStyle(Theme.textDim)
+                ForEach(AppearanceSettings.presetAccents, id: \.hex) { preset in
+                    Circle()
+                        .fill(Color(hex: preset.hex))
+                        .frame(width: 24, height: 24)
+                        .overlay(
+                            Circle().stroke(
+                                Theme.textPrimary,
+                                lineWidth: accentHex.uppercased() == preset.hex.uppercased() ? 2 : 0
+                            )
+                        )
+                        .onTapGesture {
+                            accentHex = preset.hex
+                            appearance.accentHex = preset.hex
+                        }
+                        .help(preset.name)
                 }
             }
+
+            Toggle("Enable gradients & ambient glow", isOn: $gradientsEnabled)
+                .onChange(of: gradientsEnabled) { _, newValue in
+                    appearance.gradientsEnabled = newValue
+                }
+
+            Toggle("Reduce surface transparency", isOn: $reduceTransparency)
+                .onChange(of: reduceTransparency) { _, newValue in
+                    appearance.reduceTransparency = newValue
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private var navigationSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Navigation").font(.headline)
+            Toggle("Two-finger horizontal swipe for Back / Forward", isOn: $trackpadGesturesEnabled)
+                .onChange(of: trackpadGesturesEnabled) { _, newValue in
+                    nav.trackpadGesturesEnabled = newValue
+                }
+            Text("Use ⌘[ and ⌘] or the sidebar arrow buttons to navigate history.")
+                .font(.caption)
+                .foregroundStyle(Theme.textDim)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -258,20 +303,6 @@ struct SettingsView: View {
             if let widgetSyncMessage {
                 Text(widgetSyncMessage).font(.caption).foregroundStyle(.green)
             }
-            Text("Add Daily Pulse, Today's Focus, or Weekly Overview from the macOS Desktop Widget gallery.")
-                .font(.caption)
-                .foregroundStyle(Theme.textDim)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-    }
-
-    private var menuBarSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Menu bar").font(.headline)
-            Text("FocusDeck includes a menu bar companion showing today's progress, active timer controls, and quick workspace launch.")
-                .font(.caption)
-                .foregroundStyle(Theme.textDim)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()

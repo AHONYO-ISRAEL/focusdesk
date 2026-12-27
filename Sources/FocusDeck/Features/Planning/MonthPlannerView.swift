@@ -273,7 +273,7 @@ struct MonthPlannerView: View {
                 .tint(activeReview == nil ? Color.accentColor : Color(hex: "#5EEAD4"))
             }
 
-            if activePlan != nil {
+            if activePlan != nil && !PlanningDateValidator.isPastMonth(currentMonth) {
                 Button {
                     creatingEvent = true
                 } label: {
@@ -313,12 +313,18 @@ struct MonthPlannerView: View {
 
             Spacer()
 
-            Button("Create monthly plan") {
-                withAnimation(Theme.spring) {
-                    _ = MonthlyPlanningService.createPlan(for: currentMonth, in: ctx)
+            if PlanningDateValidator.isPastMonth(currentMonth) {
+                Text("Past month — history preserved")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.textMuted)
+            } else {
+                Button("Create monthly plan") {
+                    withAnimation(Theme.spring) {
+                        _ = MonthlyPlanningService.createPlan(for: currentMonth, in: ctx)
+                    }
                 }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         }
         .card(tint: .accentColor)
     }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension Color {
@@ -9,14 +10,48 @@ extension Color {
     }
 }
 
+extension Color {
+    static func adaptive(light: String, dark: String) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight]) == .darkAqua
+                || appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight]) == .vibrantDark
+            return NSColor(Color(hex: isDark ? dark : light))
+        })
+    }
+
+    static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let match = appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight])
+            return (match == .darkAqua || match == .vibrantDark) ? dark : light
+        })
+    }
+}
+
 enum Theme {
-    // Caelestia Shell dark-first palette: deep charcoal + purple primary + vibrant secondary accents.
-    static let bg = Color(hex: "#090A0F")
-    static let surface = Color(hex: "#14151F")
-    static let surfaceElevated = Color(hex: "#1B1D2B")
-    static let stroke = Color.white.opacity(0.08)
-    static let textDim = Color.white.opacity(0.55)
-    static let textMuted = Color.white.opacity(0.36)
+    // Adaptive palette: Light (clean soft slate) + Dark (Caelestia deep charcoal).
+    static let bg = Color.adaptive(light: "#F4F5F9", dark: "#090A0F")
+    static let surface = Color.adaptive(light: "#FFFFFF", dark: "#14151F")
+    static let surfaceElevated = Color.adaptive(light: "#EBEDF5", dark: "#1B1D2B")
+    static let stroke = Color.adaptive(
+        light: NSColor.black.withAlphaComponent(0.09),
+        dark: NSColor.white.withAlphaComponent(0.08)
+    )
+    static let textPrimary = Color.adaptive(
+        light: NSColor(srgbRed: 0.08, green: 0.09, blue: 0.14, alpha: 1.0),
+        dark: NSColor.white
+    )
+    static let textDim = Color.adaptive(
+        light: NSColor.black.withAlphaComponent(0.58),
+        dark: NSColor.white.withAlphaComponent(0.55)
+    )
+    static let textMuted = Color.adaptive(
+        light: NSColor.black.withAlphaComponent(0.40),
+        dark: NSColor.white.withAlphaComponent(0.36)
+    )
+    static let dotColor = Color.adaptive(
+        light: NSColor.black.withAlphaComponent(0.07),
+        dark: NSColor.white.withAlphaComponent(0.06)
+    )
     static let radius: CGFloat = 18
     static let spring = Animation.spring(response: 0.36, dampingFraction: 0.84)
     static let accents = [
@@ -35,27 +70,30 @@ enum Theme {
 struct DotGridBackground: View {
     var accent: Color = Color(hex: Theme.primaryHex)
     var spacing: CGFloat = 28
+    private let appearance = AppearanceSettings.shared
 
     var body: some View {
         ZStack {
             Theme.bg
 
-            RadialGradient(
-                colors: [accent.opacity(0.11), .clear],
-                center: .topTrailing,
-                startRadius: 40,
-                endRadius: 560
-            )
+            if appearance.gradientsEnabled {
+                RadialGradient(
+                    colors: [accent.opacity(0.11), .clear],
+                    center: .topTrailing,
+                    startRadius: 40,
+                    endRadius: 560
+                )
 
-            RadialGradient(
-                colors: [Color(hex: "#22D3EE").opacity(0.06), .clear],
-                center: .bottomLeading,
-                startRadius: 40,
-                endRadius: 480
-            )
+                RadialGradient(
+                    colors: [Color(hex: "#22D3EE").opacity(0.06), .clear],
+                    center: .bottomLeading,
+                    startRadius: 40,
+                    endRadius: 480
+                )
+            }
 
             Canvas { context, size in
-                let dotColor = Color.white.opacity(0.06)
+                let dotColor = Theme.dotColor
                 var y: CGFloat = spacing / 2
                 while y < size.height {
                     var x: CGFloat = spacing / 2
@@ -76,28 +114,31 @@ struct DotGridBackground: View {
 struct Card: ViewModifier {
     var tint: Color = .clear
     var padding: CGFloat = 16
+    private let appearance = AppearanceSettings.shared
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .background(
                 RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                    .fill(Theme.surface.opacity(0.80))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [tint.opacity(0.14), .clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
+                    .fill(Theme.surface.opacity(appearance.reduceTransparency ? 0.96 : 0.80))
+                    .overlay {
+                        if appearance.gradientsEnabled {
+                            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [tint.opacity(0.14), .clear],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
                                 )
-                            )
-                    )
+                        }
+                    }
                     .overlay(
                         RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
                             .stroke(tint == .clear ? Theme.stroke : tint.opacity(0.24), lineWidth: 1)
                     )
             )
-            .shadow(color: .black.opacity(0.32), radius: 14, y: 8)
+            .shadow(color: Color.adaptive(light: NSColor.black.withAlphaComponent(0.08), dark: NSColor.black.withAlphaComponent(appearance.gradientsEnabled ? 0.32 : 0.18)), radius: 14, y: 8)
     }
 }
 

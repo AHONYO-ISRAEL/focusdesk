@@ -33,8 +33,10 @@ struct RootView: View {
     @State private var creatingActivity = false
     @State private var showFreeLauncher = false
     @State private var plannerInitialWeek: Date?
+    @State private var swipeMonitor: TrackpadSwipeMonitor?
 
     private let router = WidgetDeepLinkRouter.shared
+    private let nav = NavigationHistoryCoordinator.shared
 
     var body: some View {
         ZStack {
@@ -51,15 +53,18 @@ struct RootView: View {
                 Group {
                     if let a = selectedActivity {
                         ActivityDetailView(activity: a, backLabel: detailReturnLabel) {
-                            withAnimation(Theme.spring) { selectedActivity = nil }
+                            navigateBack()
                         }
                     } else {
                         switch section {
                         case .home:
                             HomeView(
                                 onSelect: { a in
-                                    detailReturnLabel = "Home"
-                                    withAnimation(Theme.spring) { selectedActivity = a }
+                                    openActivity(a, from: "Home")
+                                },
+                                onOpenMonthPlanning: {
+                                    plannerInitialWeek = nil
+                                    navigateTo(.planning)
                                 },
                                 onQuickCapture: { showQuickCapture = true },
                                 onOpenCommandPalette: { withAnimation(Theme.spring) { showCommandPalette = true } },
@@ -67,15 +72,13 @@ struct RootView: View {
                             )
                         case .activities:
                             ActivitiesView { a in
-                                detailReturnLabel = "Activities"
-                                withAnimation(Theme.spring) { selectedActivity = a }
+                                openActivity(a, from: "Activities")
                             }
                         case .planning:
                             PlanningSectionView(
                                 initialWeekStart: plannerInitialWeek,
                                 onOpenActivity: { a in
-                                    detailReturnLabel = "Planning"
-                                    withAnimation(Theme.spring) { selectedActivity = a }
+                                    openActivity(a, from: "Planning")
                                 }
                             )
                         case .history:
@@ -91,14 +94,10 @@ struct RootView: View {
                 CommandPaletteView(
                     isPresented: $showCommandPalette,
                     onNavigate: { target in
-                        withAnimation(Theme.spring) {
-                            section = target
-                            selectedActivity = nil
-                        }
+                        navigateTo(target)
                     },
                     onOpenActivity: { activity in
-                        detailReturnLabel = section.rawValue
-                        withAnimation(Theme.spring) { selectedActivity = activity }
+                        openActivity(activity, from: section.rawValue)
                     },
                     onQuickCapture: { showQuickCapture = true },
                     onNewActivity: { creatingActivity = true },
@@ -107,12 +106,18 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
-        // Hidden shortcut trigger for Command+K
+        // Hidden shortcut triggers for ⌘K, ⌘[, and ⌘]
         .background {
-            Button("") {
-                withAnimation(Theme.spring) { showCommandPalette.toggle() }
+            ZStack {
+                Button("") {
+                    withAnimation(Theme.spring) { showCommandPalette.toggle() }
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                Button("") { navigateBack() }
+                    .keyboardShortcut("[", modifiers: .command)
+                Button("") { navigateForward() }
+                    .keyboardShortcut("]", modifiers: .command)
             }
-            .keyboardShortcut("k", modifiers: .command)
             .opacity(0)
         }
         .sheet(isPresented: $showQuickCapture) { QuickCaptureSheet() }
@@ -139,6 +144,18 @@ struct RootView: View {
             if let pending = router.consume() {
                 handleDeepLink(pending)
             }
+            if swipeMonitor == nil {
+                let monitor = TrackpadSwipeMonitor(
+                    onSwipeBack: { navigateBack() },
+                    onSwipeForward: { navigateForward() }
+                )
+                monitor.start()
+                swipeMonitor = monitor
+            }
+        }
+        .onDisappear {
+            swipeMonitor?.stop()
+            swipeMonitor = nil
         }
         .onChange(of: router.pendingLink) { _, newLink in
             guard newLink != nil, let link = router.consume() else { return }
@@ -173,6 +190,25 @@ struct RootView: View {
                 .frame(width: 26, height: 26)
                 Text("FocusDeck")
                     .font(.callout.weight(.bold))
+                Spacer()
+                HStack(spacing: 4) {
+                    Button { navigateBack() } label: {
+                        Image(systemName: "chevron.left").font(.caption2.bold())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!nav.canGoBack)
+                    .help("Back (⌘[)")
+                    .accessibilityLabel("Navigate back")
+
+                    Button { navigateForward() } label: {
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!nav.canGoForward)
+                    .help("Forward (⌘])")
+                    .accessibilityLabel("Navigate forward")
+                }
+                .foregroundStyle(Theme.textDim)
             }
             .padding(.horizontal, 10)
             .padding(.top, 26)
@@ -181,10 +217,7 @@ struct RootView: View {
             ForEach(Section.allCases) { s in
                 let isActive = (selectedActivity == nil && section == s)
                 Button {
-                    withAnimation(Theme.spring) {
-                        section = s
-                        selectedActivity = nil
-                    }
+                    navigateTo(s)
                 } label: {
                     Label(s.rawValue, systemImage: s.symbol)
                         .font(.callout.weight(.medium))
@@ -199,7 +232,7 @@ struct RootView: View {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .stroke(isActive ? Color.accentColor.opacity(0.32) : .clear, lineWidth: 1)
                         )
-                        .foregroundStyle(isActive ? Color.white : Theme.textDim)
+                        .foregroundStyle(isActive ? Theme.textPrimary : Theme.textDim)
                 }
                 .buttonStyle(.plain)
             }
@@ -283,29 +316,73 @@ struct RootView: View {
         .padding(14)
     }
 
-    private func handleDeepLink(_ link: WidgetDeepLink) {
+    private func navigateTo(_ target: Section) {
+        let entry = NavigationEntry(
+            section: target,
+            activityID: nil,
+            returnLabel: target.rawValue,
+            monthKey: nav.current.monthKey,
+            weekStart: plannerInitialWeek
+        )
+        nav.navigate(to: entry)
         withAnimation(Theme.spring) {
-            switch link {
-            case .home:
-                section = .home
+            section = target
+            selectedActivity = nil
+        }
+    }
+
+    private func openActivity(_ activity: Activity, from label: String) {
+        let entry = NavigationEntry(
+            section: section,
+            activityID: activity.id,
+            returnLabel: label,
+            monthKey: nav.current.monthKey,
+            weekStart: plannerInitialWeek
+        )
+        nav.navigate(to: entry)
+        detailReturnLabel = label
+        withAnimation(Theme.spring) { selectedActivity = activity }
+    }
+
+    private func navigateBack() {
+        guard let previous = nav.goBack() else { return }
+        apply(previous)
+    }
+
+    private func navigateForward() {
+        guard let next = nav.goForward() else { return }
+        apply(next)
+    }
+
+    private func apply(_ entry: NavigationEntry) {
+        withAnimation(Theme.spring) {
+            section = entry.section
+            detailReturnLabel = entry.returnLabel
+            plannerInitialWeek = entry.weekStart
+            if let id = entry.activityID {
+                selectedActivity = allActivities.first { $0.id == id }
+            } else {
                 selectedActivity = nil
-            case .planning(let weekStart):
-                plannerInitialWeek = weekStart
-                section = .planning
-                selectedActivity = nil
-            case .activity(let id):
-                if let match = allActivities.first(where: { $0.id == id }) {
-                    detailReturnLabel = section.rawValue
-                    selectedActivity = match
-                } else {
-                    section = .activities
-                    selectedActivity = nil
-                }
-            case .freeLaunch:
-                section = .home
-                selectedActivity = nil
-                showFreeLauncher = true
             }
+        }
+    }
+
+    private func handleDeepLink(_ link: WidgetDeepLink) {
+        switch link {
+        case .home:
+            navigateTo(.home)
+        case .planning(let weekStart):
+            plannerInitialWeek = weekStart
+            navigateTo(.planning)
+        case .activity(let id):
+            if let match = allActivities.first(where: { $0.id == id }) {
+                openActivity(match, from: section.rawValue)
+            } else {
+                navigateTo(.activities)
+            }
+        case .freeLaunch:
+            navigateTo(.home)
+            showFreeLauncher = true
         }
     }
 }

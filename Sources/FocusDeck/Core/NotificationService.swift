@@ -17,7 +17,16 @@ import UserNotifications
         self.isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
     }
 
+    /// Guard against calling UNUserNotificationCenter when unbundled (e.g. `swift run`) to prevent crashes/hangs.
+    private var isBundledApp: Bool {
+        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+    }
+
     func refreshStatus() async {
+        guard isBundledApp else {
+            authorizationStatus = .notDetermined
+            return
+        }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         authorizationStatus = settings.authorizationStatus
         if authorizationStatus == .denied && isEnabled {
@@ -30,6 +39,11 @@ import UserNotifications
         guard enabled else {
             isEnabled = false
             cancelAllScheduledReminders()
+            return
+        }
+        guard isBundledApp else {
+            isEnabled = false
+            lastError = "Notifications require running the packaged macOS app from Xcode."
             return
         }
 
@@ -76,6 +90,7 @@ import UserNotifications
     }
 
     func cancelAllScheduledReminders() {
+        guard isBundledApp else { return }
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 }

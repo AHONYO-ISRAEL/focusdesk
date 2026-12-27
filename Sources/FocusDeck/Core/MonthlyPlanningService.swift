@@ -40,7 +40,7 @@ struct MonthlyReviewSnapshot: Codable, Equatable {
     var activityDistribution: [ActivityDistributionItem]
 }
 
-struct ObjectiveProgress {
+struct ObjectiveProgress: Equatable {
     let completed: Int
     let total: Int
 

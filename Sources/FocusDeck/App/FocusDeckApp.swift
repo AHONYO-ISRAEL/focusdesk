@@ -33,17 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MonthlyPlan.self, MonthlyObjective.self, MonthlyEvent.self, MonthlyReview.self
         )
     }()
-    @AppStorage("accentHex") private var accentHex = Theme.accents[0]
-    @AppStorage("appearanceMode") private var appearanceMode = "dark"
+    private let appearance = AppearanceSettings.shared
     private let onboarding = OnboardingState.shared
-
-    private var preferredScheme: ColorScheme? {
-        switch appearanceMode {
-        case "light": .light
-        case "system": nil
-        default: .dark
-        }
-    }
 
     var body: some Scene {
         WindowGroup {
@@ -68,8 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     RootView()
                 }
             }
-            .tint(Color(hex: accentHex))
-            .preferredColorScheme(preferredScheme)
+            .tint(appearance.accentColor)
+            .preferredColorScheme(appearance.themeMode.colorScheme)
             .onAppear {
                 recoverOrphanedSessions(in: container.mainContext)
                 WidgetSyncService.reconcilePendingToggles(in: container.mainContext)
