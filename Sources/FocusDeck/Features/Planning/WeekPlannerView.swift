@@ -18,6 +18,7 @@ enum PlannerMode: String, CaseIterable, Identifiable {
 /// tasks are shared across all selected days.
 struct WeekPlannerView: View {
     var initialWeekStart: Date? = nil
+    var objectiveContext: ObjectivePlanningContext? = nil
     @Query(sort: \Activity.title) private var allActivities: [Activity]
     @Query(sort: \WeeklyPlan.weekStart, order: .reverse) private var allPlans: [WeeklyPlan]
     @Query(sort: \WeekTemplate.updatedAt, order: .reverse) private var templates: [WeekTemplate]
@@ -88,6 +89,16 @@ struct WeekPlannerView: View {
                 currentWeekStart = Week.start(of: initialWeekStart)
             }
             _ = Week.ensurePlan(for: currentWeekStart, in: ctx)
+            if let objCtx = objectiveContext,
+               let actID = objCtx.activityID,
+               let act = allActivities.first(where: { $0.id == actID }),
+               let plan = Week.findPlan(for: currentWeekStart, in: ctx) {
+                if let existing = plan.connections.first(where: { $0.activity?.id == act.id }) {
+                    configuringConnection = existing
+                } else {
+                    connect(act, to: plan, openPopup: true)
+                }
+            }
         }
         .onChange(of: initialWeekStart) { _, newStart in
             if let newStart {

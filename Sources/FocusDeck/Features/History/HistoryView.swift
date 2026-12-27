@@ -4,6 +4,7 @@ import SwiftData
 struct HistoryView: View {
     enum HistoryTab: String, CaseIterable, Identifiable {
         case plans = "Weekly Plans"
+        case reviews = "Monthly Reviews"
         case sessions = "Sessions"
         var id: String { rawValue }
     }
@@ -11,8 +12,10 @@ struct HistoryView: View {
     @Query(sort: \WeeklyPlan.weekStart, order: .reverse) private var plans: [WeeklyPlan]
     @Query(sort: \WeekTemplate.name) private var templates: [WeekTemplate]
     @Query(sort: \ActivitySession.startedAt, order: .reverse) private var sessions: [ActivitySession]
+    @Query(sort: \MonthlyReview.year, order: .reverse) private var reviews: [MonthlyReview]
 
     @State private var tab: HistoryTab = .plans
+    @State private var selectedReview: MonthlyReview?
 
     private func templateName(for id: UUID?) -> String? {
         guard let id else { return nil }
@@ -34,7 +37,7 @@ struct HistoryView: View {
                         ForEach(HistoryTab.allCases) { t in Text(t.rawValue).tag(t) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 240)
+                    .frame(width: 340)
                 }
 
                 switch tab {
@@ -46,6 +49,16 @@ struct HistoryView: View {
                     } else {
                         ForEach(plans) { plan in
                             planCard(plan)
+                        }
+                    }
+                case .reviews:
+                    if reviews.isEmpty {
+                        Text("No monthly reviews saved yet. Once a month ends, open its review from Planning → Month to save a recap.")
+                            .foregroundStyle(Theme.textDim)
+                            .card()
+                    } else {
+                        ForEach(reviews) { review in
+                            reviewRow(review)
                         }
                     }
                 case .sessions:
@@ -62,6 +75,42 @@ struct HistoryView: View {
             }
             .padding(28)
         }
+        .sheet(item: $selectedReview) { rev in
+            MonthlyReviewSheet(monthKey: MonthKey(year: rev.year, month: rev.month), existingReview: rev)
+        }
+    }
+
+    private func reviewRow(_ review: MonthlyReview) -> some View {
+        let key = MonthKey(year: review.year, month: review.month)
+        let snap = MonthlyPlanningService.decodeSnapshot(review.snapshotData)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(key.label).font(.title3.bold())
+                    Text("Saved v\(review.version) · \(review.generatedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textDim)
+                }
+                Spacer()
+                Button("Open review") { selectedReview = review }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+            if let snap {
+                HStack(spacing: 14) {
+                    Label("\(snap.completedObjectives)/\(snap.totalObjectives) objectives", systemImage: "target")
+                    Label("\(snap.weeklyTasksCompleted) tasks", systemImage: "checkmark.circle")
+                    Label("\(snap.sessionsRecorded) sessions", systemImage: "timer")
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.textDim)
+            }
+            if let acc = review.accomplishments, !acc.isEmpty {
+                Text(acc).font(.callout).lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(tint: Color(hex: "#5EEAD4"))
     }
 
     private func sessionRow(_ session: ActivitySession) -> some View {

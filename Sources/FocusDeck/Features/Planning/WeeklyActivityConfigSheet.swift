@@ -8,6 +8,7 @@ private struct DraftWeeklyTask: Identifiable {
     var completed: Bool
     var source: TaskSource
     var externalID: String?
+    var monthlyObjectiveID: UUID?
 }
 
 /// Popup for configuring a single activity-week connection: active days, shared weekly tasks, notes, and future Todoist import.
@@ -15,6 +16,7 @@ struct WeeklyActivityConfigSheet: View {
     let connection: WeeklyActivity
     var onEditActivity: ((Activity) -> Void)? = nil
 
+    @Query(sort: \MonthlyObjective.createdAt, order: .reverse) private var allObjectives: [MonthlyObjective]
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
 
@@ -247,6 +249,17 @@ struct WeeklyActivityConfigSheet: View {
                     TextField("Task title", text: $task.title)
                         .opacity(task.completed ? 0.7 : 1)
 
+                    if !allObjectives.isEmpty {
+                        Picker("Objective", selection: $task.monthlyObjectiveID) {
+                            Text("No objective").tag(UUID?.none)
+                            ForEach(allObjectives) { obj in
+                                Text(obj.title).tag(Optional(obj.id))
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 135)
+                    }
+
                     if task.source == .todoist {
                         Text("Todoist")
                             .font(.caption2.weight(.semibold))
@@ -335,7 +348,8 @@ struct WeeklyActivityConfigSheet: View {
                 title: $0.title,
                 completed: $0.completed,
                 source: $0.source,
-                externalID: $0.externalID
+                externalID: $0.externalID,
+                monthlyObjectiveID: $0.monthlyObjectiveID
             )
         }
     }
@@ -343,7 +357,7 @@ struct WeeklyActivityConfigSheet: View {
     private func addTask() {
         let trimmed = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        tasks.append(DraftWeeklyTask(existing: nil, title: trimmed, completed: false, source: .manual, externalID: nil))
+        tasks.append(DraftWeeklyTask(existing: nil, title: trimmed, completed: false, source: .manual, externalID: nil, monthlyObjectiveID: nil))
         newTaskTitle = ""
     }
 
@@ -367,6 +381,7 @@ struct WeeklyActivityConfigSheet: View {
             }
             if let existing = draft.existing {
                 existing.title = trimmedTitle
+                existing.monthlyObjectiveID = draft.monthlyObjectiveID
                 if existing.completed != draft.completed {
                     existing.setCompleted(draft.completed)
                 }
@@ -378,6 +393,7 @@ struct WeeklyActivityConfigSheet: View {
                     source: draft.source,
                     externalID: draft.externalID
                 )
+                task.monthlyObjectiveID = draft.monthlyObjectiveID
                 task.weeklyActivity = connection
                 ctx.insert(task)
             }

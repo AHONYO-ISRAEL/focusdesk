@@ -71,7 +71,13 @@ struct RootView: View {
                                 withAnimation(Theme.spring) { selectedActivity = a }
                             }
                         case .planning:
-                            WeekPlannerView(initialWeekStart: plannerInitialWeek)
+                            PlanningSectionView(
+                                initialWeekStart: plannerInitialWeek,
+                                onOpenActivity: { a in
+                                    detailReturnLabel = "Planning"
+                                    withAnimation(Theme.spring) { selectedActivity = a }
+                                }
+                            )
                         case .history:
                             HistoryView()
                         }
