@@ -14,6 +14,11 @@ struct ActivityDetailView: View {
     @State private var configuringWeek = false
     @State private var editingResource: Resource?
     @State private var addingResourceType: ResourceType?
+    @State private var editingWorkspace = false
+    @State private var confirmDeleteActivity = false
+    @State private var isLaunching = false
+    @State private var cancelLaunch = false
+    @State private var draggingResourceID: UUID?
 
     private var tint: Color { Color(hex: activity.accentHex ?? Theme.primaryHex) }
     private var currentConnection: WeeklyActivity? { activity.currentWeekConnection }
@@ -93,13 +98,24 @@ struct ActivityDetailView: View {
                         .controlSize(.large)
                     }
 
-                    Button { launchAll() } label: {
-                        Label("Launch all", systemImage: "play.fill").padding(.horizontal, 4)
+                    if isLaunching {
+                        Button {
+                            cancelLaunch = true
+                        } label: {
+                            Label("Stop", systemImage: "stop.fill").padding(.horizontal, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.large)
+                    } else {
+                        Button { launchAll() } label: {
+                            Label("Launch all", systemImage: "play.fill").padding(.horizontal, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(tint)
+                        .controlSize(.large)
+                        .disabled(sortedResources.filter { $0.type != .note }.isEmpty)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(tint)
-                    .controlSize(.large)
-                    .disabled(sortedResources.filter { $0.type != .note }.isEmpty)
 
                     Menu {
                         Button("Start free session") {
@@ -108,11 +124,10 @@ struct ActivityDetailView: View {
                             try? ctx.save()
                             FocusTimer.shared.start(title: activity.title, minutes: max(15, activity.timerMinutes), hex: activity.accentHex ?? Theme.primaryHex, session: s)
                         }
+                        Button("Rename workspace…") { editingWorkspace = true }
                         Divider()
                         Button("Delete activity", role: .destructive) {
-                            ctx.delete(activity)
-                            try? ctx.save()
-                            back()
+                            confirmDeleteActivity = true
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -157,6 +172,22 @@ struct ActivityDetailView: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
                             ForEach(Array(sortedResources.enumerated()), id: \.element.id) { index, resource in
                                 resourceTile(resource, index: index, total: sortedResources.count)
+                                    .onDrag {
+                                        draggingResourceID = resource.id
+                                        return NSItemProvider(object: resource.id.uuidString as NSString)
+                                    }
+                                    .onDrop(of: [UTType.text], isTargeted: nil) { _ in
+                                        guard let dragged = draggingResourceID,
+                                              dragged != resource.id,
+                                              let from = sortedResources.firstIndex(where: { $0.id == dragged }),
+                                              let to = sortedResources.firstIndex(where: { $0.id == resource.id })
+                                        else { return false }
+                                        withAnimation(Theme.spring) {
+                                            moveResource(from, to: to)
+                                        }
+                                        draggingResourceID = nil
+                                        return true
+                                    }
                             }
                         }
                     }
@@ -261,10 +292,29 @@ struct ActivityDetailView: View {
                 }
             }
         }
+        .sheet(isPresented: $editingWorkspace) {
+            WorkspaceMetaEditorSheet(workspace: ensureWorkspace(), tint: tint)
+        }
+        .confirmationDialog(
+            "Delete \(activity.title)?",
+            isPresented: $confirmDeleteActivity,
+            titleVisibility: .visible
+        ) {
+            Button("Delete activity", role: .destructive) {
+                if let ws = activity.workspace { ctx.delete(ws) }
+                ctx.delete(activity)
+                try? ctx.save()
+                back()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The activity and its workspace resources will be removed. Historical sessions and weekly plans are kept.")
+        }
     }
 
     private func resourceTile(_ resource: Resource, index: Int, total: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let availability = WorkspaceLauncher().availability(of: resource)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -278,9 +328,22 @@ struct ActivityDetailView: View {
                     Text(resource.name)
                         .font(.callout.weight(.semibold))
                         .lineLimit(1)
-                    Text(resource.type.label)
-                        .font(.caption2)
-                        .foregroundStyle(Theme.textDim)
+                    HStack(spacing: 5) {
+                        Text(resource.type.label)
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textDim)
+                        switch availability {
+                        case .available:
+                            Circle().fill(.green.opacity(0.85)).frame(width: 5, height: 5)
+                        case .unavailable(let reason):
+                            Label(reason, systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.orange)
+                                .lineLimit(1)
+                        case .informational:
+                            EmptyView()
+                        }
+                    }
                 }
                 Spacer()
                 if resource.type != .note {
@@ -432,13 +495,40 @@ struct ActivityDetailView: View {
     }
 
     private func launchAll() {
+        cancelLaunch = false
+        isLaunching = true
         Task {
-            results = await ActivityRunner.launch(
-                activity,
-                source: currentConnection == nil ? .free : .scheduled,
-                weeklyActivityID: currentConnection?.id,
-                modelContext: ctx
+            guard let ws = activity.workspace else {
+                isLaunching = false
+                return
+            }
+            let launcher = WorkspaceLauncher()
+            let launchResults = await launcher.launch(
+                ws,
+                onNewDesktop: DesktopManager.launchInNewDesktop,
+                shouldCancel: { cancelLaunch }
             )
+            results = launchResults
+            let desktopFailed = launchResults.contains { $0.name == "New desktop" && $0.error != nil }
+            if !desktopFailed && !cancelLaunch {
+                activity.lastOpenedAt = .now
+                let s = ActivitySession(
+                    activity: activity,
+                    source: currentConnection == nil ? .free : .scheduled,
+                    weeklyActivityID: currentConnection?.id
+                )
+                ctx.insert(s)
+                try? ctx.save()
+                if activity.autoStartTimer, activity.timerMinutes > 0 {
+                    FocusTimer.shared.start(
+                        title: activity.title,
+                        minutes: activity.timerMinutes,
+                        hex: activity.accentHex ?? Theme.primaryHex,
+                        session: s
+                    )
+                }
+            }
+            isLaunching = false
         }
     }
 }
@@ -561,6 +651,47 @@ private struct ResourceEditorSheet: View {
             url = resource.url ?? ""
             path = resource.path ?? ""
             notes = resource.notes ?? ""
+        }
+    }
+}
+
+private struct WorkspaceMetaEditorSheet: View {
+    @Bindable var workspace: Workspace
+    let tint: Color
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var summary = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Edit workspace").font(.title3.bold())
+            TextField("Workspace name", text: $name)
+            TextField("Summary (optional)", text: $summary)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save") {
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { workspace.name = trimmed }
+                    let s = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                    workspace.summary = s.isEmpty ? nil : s
+                    workspace.updatedAt = .now
+                    try? ctx.save()
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(tint)
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .padding(24)
+        .frame(width: 400)
+        .background(Theme.bg)
+        .onAppear {
+            name = workspace.name
+            summary = workspace.summary ?? ""
         }
     }
 }

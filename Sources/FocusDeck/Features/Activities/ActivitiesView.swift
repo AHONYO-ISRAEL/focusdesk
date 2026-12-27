@@ -19,6 +19,7 @@ struct ActivitiesView: View {
     @State private var selectedCategory: String?
     @State private var creating = false
     @State private var editing: Activity?
+    @State private var pendingDelete: Activity?
     @State private var toast: String?
 
     private var categories: [String] {
@@ -127,8 +128,7 @@ struct ActivitiesView: View {
                                 Button("Edit…") { editing = activity }
                                 Divider()
                                 Button("Delete", role: .destructive) {
-                                    ctx.delete(activity)
-                                    try? ctx.save()
+                                    pendingDelete = activity
                                 }
                             }
                         }
@@ -161,6 +161,23 @@ struct ActivitiesView: View {
             ActivityEditor(activity: nil)
         }
         .sheet(item: $editing) { ActivityEditor(activity: $0) }
+        .confirmationDialog(
+            "Delete \(pendingDelete?.title ?? "this activity")?",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete activity", role: .destructive) {
+                if let a = pendingDelete {
+                    if let ws = a.workspace { ctx.delete(ws) }
+                    ctx.delete(a)
+                    try? ctx.save()
+                }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("The activity and its workspace resources will be removed. Historical sessions and weekly plans are kept.")
+        }
     }
 
     private func categoryPill(label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {

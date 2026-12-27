@@ -11,6 +11,7 @@ struct HomeView: View {
     }
 
     @Query(sort: \WeeklyPlan.weekStart, order: .reverse) private var plans: [WeeklyPlan]
+    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @Environment(\.modelContext) private var ctx
 
     var onSelect: (Activity) -> Void
@@ -245,12 +246,18 @@ struct HomeView: View {
 
     private func greeting(for date: Date) -> String {
         let hour = Calendar.current.component(.hour, from: date)
+        let base: String
         switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<18: return "Good afternoon"
-        case 18..<22: return "Good evening"
-        default: return "Good night"
+        case 5..<12: base = "Good morning"
+        case 12..<18: base = "Good afternoon"
+        case 18..<22: base = "Good evening"
+        default: base = "Good night"
         }
+        if let name = profiles.first?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            let first = name.split(separator: " ").first.map(String.init) ?? name
+            return "\(base), \(first)"
+        }
+        return base
     }
 
     private func launch(_ activity: Activity, source: SessionSource, weeklyActivityID: UUID?, trackSession: Bool) {

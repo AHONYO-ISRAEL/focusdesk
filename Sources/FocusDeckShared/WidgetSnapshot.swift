@@ -18,6 +18,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var days: [WidgetDaySnapshot]
     public var weekActivities: [WidgetActivitySnapshot]
     public var todayActivities: [WidgetActivitySnapshot]
+    public var displayName: String?
 
     public var suggestedActivity: WidgetActivitySnapshot? {
         todayActivities.first
@@ -41,7 +42,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         dailyTotalTasks: Int,
         days: [WidgetDaySnapshot],
         weekActivities: [WidgetActivitySnapshot],
-        todayActivities: [WidgetActivitySnapshot]
+        todayActivities: [WidgetActivitySnapshot],
+        displayName: String? = nil
     ) {
         self.generatedAt = generatedAt
         self.weekNumber = weekNumber
@@ -57,6 +59,50 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.days = days
         self.weekActivities = weekActivities
         self.todayActivities = todayActivities
+        self.displayName = displayName
+    }
+
+    /// Empty snapshot used when no real user data has been synced yet (never shows fake sample data).
+    public static func empty(for referenceDate: Date = .now) -> WidgetSnapshot {
+        var cal = Calendar(identifier: .iso8601)
+        cal.firstWeekday = 2
+        cal.minimumDaysInFirstWeek = 4
+        let weekStart = cal.dateInterval(of: .weekOfYear, for: referenceDate)?.start ?? cal.startOfDay(for: referenceDate)
+        let weekEnd = cal.date(byAdding: .day, value: 6, to: weekStart) ?? weekStart
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        let range = "\(formatter.string(from: weekStart)) – \(formatter.string(from: weekEnd))"
+        let labels = ["M", "T", "W", "T", "F", "S", "S"]
+        let todayIdx = (cal.component(.weekday, from: referenceDate) + 5) % 7
+        let weekdayNames = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+        let days = labels.enumerated().map { idx, label in
+            let date = cal.date(byAdding: .day, value: idx, to: weekStart) ?? weekStart
+            return WidgetDaySnapshot(
+                weekdayIndex: idx,
+                tinyLabel: label,
+                dayNumber: cal.component(.day, from: date),
+                isToday: idx == todayIdx,
+                accentHexes: [],
+                allCompleted: false
+            )
+        }
+        return WidgetSnapshot(
+            generatedAt: referenceDate,
+            weekNumber: cal.component(.weekOfYear, from: weekStart),
+            weekStart: weekStart,
+            dateRangeLabel: range,
+            weekdayRaw: weekdayNames[todayIdx],
+            weeklyProgress: 0,
+            dailyProgress: 0,
+            weeklyCompletedTasks: 0,
+            weeklyTotalTasks: 0,
+            dailyCompletedTasks: 0,
+            dailyTotalTasks: 0,
+            days: days,
+            weekActivities: [],
+            todayActivities: [],
+            displayName: nil
+        )
     }
 
     /// Returns a display-safe copy with `isToday` refreshed if the widget crosses midnight.

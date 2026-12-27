@@ -16,9 +16,10 @@ struct WidgetDataProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (FocusDeckWidgetEntry) -> Void) {
         let now = Date()
         let loaded = WidgetSnapshotStore.load()
+        let fallback: WidgetSnapshot = context.isPreview ? .placeholder : .empty(for: now)
         let entry = FocusDeckWidgetEntry(
             date: now,
-            snapshot: (loaded ?? .placeholder).adjusted(for: now),
+            snapshot: (loaded ?? fallback).adjusted(for: now),
             isStale: isStale(loaded, relativeTo: now)
         )
         completion(entry)
@@ -29,7 +30,7 @@ struct WidgetDataProvider: TimelineProvider {
         let loaded = WidgetSnapshotStore.load()
         let entry = FocusDeckWidgetEntry(
             date: now,
-            snapshot: (loaded ?? .placeholder).adjusted(for: now),
+            snapshot: (loaded ?? .empty(for: now)).adjusted(for: now),
             isStale: isStale(loaded, relativeTo: now)
         )
         // Respect WidgetKit budgets: refresh every 30 minutes (or sooner at midnight).

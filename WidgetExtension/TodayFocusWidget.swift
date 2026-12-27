@@ -28,12 +28,18 @@ struct TodayFocusView: View {
 
     private var greeting: String {
         let hour = Calendar.current.component(.hour, from: entry.date)
+        let base: String
         switch hour {
-        case 5..<12: return "Morning"
-        case 12..<18: return "Afternoon"
-        case 18..<22: return "Evening"
-        default: return "Night"
+        case 5..<12: base = "Morning"
+        case 12..<18: base = "Afternoon"
+        case 18..<22: base = "Evening"
+        default: base = "Night"
         }
+        if let name = snapshot.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            let first = name.split(separator: " ").first.map(String.init) ?? name
+            return "\(base), \(first)"
+        }
+        return base
     }
 
     var body: some View {

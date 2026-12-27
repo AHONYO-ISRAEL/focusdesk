@@ -112,6 +112,8 @@ enum WeekTemplateKind: String, Codable, CaseIterable, Identifiable {
     var securityScopedBookmark: Data?
     var notes: String?
     var sortOrder: Int
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
     var workspace: Workspace?
     var type: ResourceType {
         get { ResourceType(rawValue: typeRaw) ?? .note }
@@ -312,6 +314,7 @@ enum WeekTemplateKind: String, Codable, CaseIterable, Identifiable {
     var completedAt: Date?
     var sourceRaw: String = TaskSource.manual.rawValue
     var externalID: String?
+    var monthlyObjectiveID: UUID?
     var weeklyActivity: WeeklyActivity?
     var createdAt = Date()
     var updatedAt = Date()
@@ -405,12 +408,246 @@ enum WeekTemplateKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum AvatarKind: String, Codable, CaseIterable, Identifiable {
+    case initials
+    case abstract
+    case image
+
+    var id: String { rawValue }
+}
+
+@Model final class UserProfile {
+    var id = UUID()
+    var name: String
+    var username: String
+    var avatarKindRaw: String = AvatarKind.initials.rawValue
+    var avatarPreset: String?
+    var avatarFilename: String?
+    var createdAt = Date()
+    var updatedAt = Date()
+
+    var avatarKind: AvatarKind {
+        get { AvatarKind(rawValue: avatarKindRaw) ?? .initials }
+        set { avatarKindRaw = newValue.rawValue }
+    }
+
+    var initials: String {
+        let parts = name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: " ")
+        let letters = parts.prefix(2).compactMap { $0.first.map(String.init) }.joined()
+        return letters.isEmpty ? "FD" : letters.uppercased()
+    }
+
+    init(
+        name: String,
+        username: String,
+        avatarKind: AvatarKind = .initials,
+        avatarPreset: String? = nil,
+        avatarFilename: String? = nil
+    ) {
+        self.name = name
+        self.username = username
+        self.avatarKindRaw = avatarKind.rawValue
+        self.avatarPreset = avatarPreset
+        self.avatarFilename = avatarFilename
+    }
+}
+
+// MARK: - Monthly Planning Models
+
+enum ObjectiveStatus: String, Codable, CaseIterable, Identifiable {
+    case notStarted = "not_started"
+    case inProgress = "in_progress"
+    case completed = "completed"
+    case paused = "paused"
+    case cancelled = "cancelled"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .notStarted: "Not started"
+        case .inProgress: "In progress"
+        case .completed: "Completed"
+        case .paused: "Paused"
+        case .cancelled: "Cancelled"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .notStarted: "circle"
+        case .inProgress: "circle.lefthalf.filled"
+        case .completed: "checkmark.circle.fill"
+        case .paused: "pause.circle.fill"
+        case .cancelled: "xmark.circle.fill"
+        }
+    }
+}
+
+enum ObjectivePriority: String, Codable, CaseIterable, Identifiable {
+    case low, medium, high
+
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+}
+
+@Model final class MonthlyPlan {
+    var id = UUID()
+    var year: Int
+    var month: Int // 1...12
+    var intention: String?
+    @Relationship(deleteRule: .cascade, inverse: \MonthlyObjective.monthlyPlan) var objectives: [MonthlyObjective] = []
+    @Relationship(deleteRule: .cascade, inverse: \MonthlyEvent.monthlyPlan) var events: [MonthlyEvent] = []
+    var createdAt = Date()
+    var updatedAt = Date()
+
+    var sortedObjectives: [MonthlyObjective] {
+        objectives.sorted {
+            if $0.displayOrder != $1.displayOrder { return $0.displayOrder < $1.displayOrder }
+            return $0.createdAt < $1.createdAt
+        }
+    }
+
+    var sortedEvents: [MonthlyEvent] {
+        events.sorted { $0.date < $1.date }
+    }
+
+    init(year: Int, month: Int, intention: String? = nil) {
+        self.year = year
+        self.month = month
+        self.intention = intention
+    }
+}
+
+@Model final class MonthlyObjective {
+    var id = UUID()
+    var monthlyPlan: MonthlyPlan?
+    var title: String
+    var objectiveDescription: String?
+    var statusRaw: String = ObjectiveStatus.notStarted.rawValue
+    var priorityRaw: String?
+    var targetDate: Date?
+    var activityID: UUID?
+    var displayOrder: Int = 0
+    var createdAt = Date()
+    var updatedAt = Date()
+
+    var status: ObjectiveStatus {
+        get { ObjectiveStatus(rawValue: statusRaw) ?? .notStarted }
+        set {
+            statusRaw = newValue.rawValue
+            updatedAt = .now
+        }
+    }
+
+    var priority: ObjectivePriority? {
+        get { priorityRaw.flatMap(ObjectivePriority.init(rawValue:)) }
+        set {
+            priorityRaw = newValue?.rawValue
+            updatedAt = .now
+        }
+    }
+
+    init(
+        monthlyPlan: MonthlyPlan? = nil,
+        title: String,
+        description: String? = nil,
+        status: ObjectiveStatus = .notStarted,
+        priority: ObjectivePriority? = nil,
+        targetDate: Date? = nil,
+        activityID: UUID? = nil,
+        displayOrder: Int = 0
+    ) {
+        self.monthlyPlan = monthlyPlan
+        self.title = title
+        self.objectiveDescription = description
+        self.statusRaw = status.rawValue
+        self.priorityRaw = priority?.rawValue
+        self.targetDate = targetDate
+        self.activityID = activityID
+        self.displayOrder = displayOrder
+    }
+}
+
+@Model final class MonthlyEvent {
+    var id = UUID()
+    var monthlyPlan: MonthlyPlan?
+    var title: String
+    var eventDescription: String?
+    var date: Date
+    var startTime: Date?
+    var endTime: Date?
+    var isAllDay: Bool = true
+    var colorHex: String? = "#FBBF24"
+    var createdAt = Date()
+    var updatedAt = Date()
+
+    init(
+        monthlyPlan: MonthlyPlan? = nil,
+        title: String,
+        description: String? = nil,
+        date: Date,
+        startTime: Date? = nil,
+        endTime: Date? = nil,
+        isAllDay: Bool = true,
+        colorHex: String? = "#FBBF24"
+    ) {
+        self.monthlyPlan = monthlyPlan
+        self.title = title
+        self.eventDescription = description
+        self.date = date
+        self.startTime = startTime
+        self.endTime = endTime
+        self.isAllDay = isAllDay
+        self.colorHex = colorHex
+    }
+}
+
+@Model final class MonthlyReview {
+    var id = UUID()
+    var year: Int
+    var month: Int
+    var generatedAt = Date()
+    var accomplishments: String?
+    var challenges: String?
+    var carryForward: String?
+    var snapshotData: Data?
+    var version: Int = 1
+
+    init(
+        year: Int,
+        month: Int,
+        accomplishments: String? = nil,
+        challenges: String? = nil,
+        carryForward: String? = nil,
+        snapshotData: Data? = nil,
+        version: Int = 1
+    ) {
+        self.year = year
+        self.month = month
+        self.accomplishments = accomplishments
+        self.challenges = challenges
+        self.carryForward = carryForward
+        self.snapshotData = snapshotData
+        self.version = version
+    }
+}
+
 // MARK: - Week Utilities
 
 enum Week {
+    static let weekStartKey = "weekStartWeekday" // 2 = Monday (default), 1 = Sunday
+
+    static var firstWeekday: Int {
+        let stored = UserDefaults.standard.integer(forKey: weekStartKey)
+        return (1...7).contains(stored) ? stored : 2
+    }
+
     static var calendar: Calendar {
         var c = Calendar(identifier: .iso8601)
-        c.firstWeekday = 2
+        c.firstWeekday = firstWeekday
         c.minimumDaysInFirstWeek = 4
         return c
     }

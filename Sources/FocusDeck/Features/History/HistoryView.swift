@@ -2,8 +2,17 @@ import SwiftUI
 import SwiftData
 
 struct HistoryView: View {
+    enum HistoryTab: String, CaseIterable, Identifiable {
+        case plans = "Weekly Plans"
+        case sessions = "Sessions"
+        var id: String { rawValue }
+    }
+
     @Query(sort: \WeeklyPlan.weekStart, order: .reverse) private var plans: [WeeklyPlan]
     @Query(sort: \WeekTemplate.name) private var templates: [WeekTemplate]
+    @Query(sort: \ActivitySession.startedAt, order: .reverse) private var sessions: [ActivitySession]
+
+    @State private var tab: HistoryTab = .plans
 
     private func templateName(for id: UUID?) -> String? {
         guard let id else { return nil }
@@ -13,25 +22,82 @@ struct HistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("History").font(.system(size: 28, weight: .bold, design: .rounded))
-                    Text("Weekly plans preserve their connected activities and completed task states independently of templates.")
-                        .font(.callout)
-                        .foregroundStyle(Theme.textDim)
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("History").font(.system(size: 28, weight: .bold, design: .rounded))
+                        Text("Completed weekly plans and activity sessions are preserved even when templates or activities change.")
+                            .font(.callout)
+                            .foregroundStyle(Theme.textDim)
+                    }
+                    Spacer()
+                    Picker("View", selection: $tab) {
+                        ForEach(HistoryTab.allCases) { t in Text(t.rawValue).tag(t) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 240)
                 }
 
-                if plans.isEmpty {
-                    Text("No weekly plans recorded yet.")
-                        .foregroundStyle(Theme.textDim)
-                        .card()
-                } else {
-                    ForEach(plans) { plan in
-                        planCard(plan)
+                switch tab {
+                case .plans:
+                    if plans.isEmpty {
+                        Text("No weekly plans recorded yet.")
+                            .foregroundStyle(Theme.textDim)
+                            .card()
+                    } else {
+                        ForEach(plans) { plan in
+                            planCard(plan)
+                        }
+                    }
+                case .sessions:
+                    if sessions.isEmpty {
+                        Text("No activity sessions recorded yet. Launch an activity or start a focus timer to begin.")
+                            .foregroundStyle(Theme.textDim)
+                            .card()
+                    } else {
+                        ForEach(sessions) { session in
+                            sessionRow(session)
+                        }
                     }
                 }
             }
             .padding(28)
         }
+    }
+
+    private func sessionRow(_ session: ActivitySession) -> some View {
+        let tint = Color(hex: session.activity?.accentHex ?? Theme.primaryHex)
+        let mins = max(0, Int(round(session.durationSeconds / 60)))
+        return HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(tint.opacity(0.18))
+                Image(systemName: session.activity?.icon ?? "timer")
+                    .foregroundStyle(tint)
+            }
+            .frame(width: 36, height: 36)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(session.activity?.title ?? "Removed activity")
+                        .font(.callout.weight(.semibold))
+                    Text(session.source == .free ? "Free session" : "Scheduled")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(tint.opacity(0.16), in: Capsule())
+                        .foregroundStyle(tint)
+                }
+                Text(session.startedAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+            }
+
+            Spacer()
+
+            Text(session.endedAt == nil ? "Active" : "\(mins) min")
+                .font(.callout.monospacedDigit().weight(.medium))
+                .foregroundStyle(session.endedAt == nil ? .green : Theme.textDim)
+        }
+        .card(tint: tint, padding: 12)
     }
 
     private func planCard(_ plan: WeeklyPlan) -> some View {

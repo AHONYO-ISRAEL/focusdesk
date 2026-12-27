@@ -43,7 +43,8 @@ import FocusDeckShared
     /// Rebuilds the widget snapshot from SwiftData and requests a WidgetKit timeline refresh only if meaningful state changed.
     static func sync(in ctx: ModelContext, forceReload: Bool = false) {
         let plan = Week.findPlan(for: Week.start, in: ctx)
-        let snapshot = buildSnapshot(from: plan)
+        let profile = (try? ctx.fetch(FetchDescriptor<UserProfile>()))?.first
+        let snapshot = buildSnapshot(from: plan, displayName: profile?.name)
 
         let changed = forceReload || !semanticallyEqual(lastSnapshot, snapshot)
         lastSnapshot = snapshot
@@ -62,7 +63,7 @@ import FocusDeckShared
         return l == r
     }
 
-    static func buildSnapshot(from plan: WeeklyPlan?) -> WidgetSnapshot {
+    static func buildSnapshot(from plan: WeeklyPlan?, displayName: String? = nil) -> WidgetSnapshot {
         let weekStart = Week.start
         let weekNumber = Week.weekNumber(for: weekStart)
         let dateRange = Week.dateRange(for: weekStart)
@@ -112,7 +113,8 @@ import FocusDeckShared
             dailyTotalTasks: dailyTotal,
             days: days,
             weekActivities: weekItems,
-            todayActivities: todayItems
+            todayActivities: todayItems,
+            displayName: displayName
         )
     }
 

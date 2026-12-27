@@ -2,7 +2,16 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
-struct DraftRes: Identifiable { let id = UUID(); var type: ResourceType; var name: String; var path: String?; var url: String?; var bundleID: String?; var bookmark: Data? }
+struct DraftRes: Identifiable {
+    let id = UUID()
+    var existingID: UUID? = nil
+    var type: ResourceType
+    var name: String
+    var path: String?
+    var url: String?
+    var bundleID: String?
+    var bookmark: Data?
+}
 struct DraftTask: Identifiable { let id = UUID(); var existing: TaskItem?; var title: String; var day: Int? }
 
 struct ActivityEditor: View {
@@ -16,6 +25,7 @@ struct ActivityEditor: View {
     @State private var minutes = 25; @State private var autoStart = false
     @State private var res: [DraftRes] = []
     @State private var newURL = ""
+    @State private var confirmDelete = false
     private let icons = ["star.fill", "hammer.fill", "chart.xyaxis.line", "cube.fill", "book.fill", "paintbrush.fill", "music.note", "dumbbell.fill", "brain.head.profile", "camera.fill", "leaf.fill", "bolt.fill"]
 
     var body: some View {
@@ -58,7 +68,9 @@ struct ActivityEditor: View {
                         .foregroundStyle(Theme.textDim)
                 }
                 HStack {
-                    if let a = activity { Button("Delete", role: .destructive) { ctx.delete(a); try? ctx.save(); dismiss() } }
+                    if activity != nil {
+                        Button("Delete", role: .destructive) { confirmDelete = true }
+                    }
                     Spacer()
                     Button("Cancel") { dismiss() }
                     Button("Save", action: save).buttonStyle(.borderedProminent).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -68,6 +80,23 @@ struct ActivityEditor: View {
         .textFieldStyle(.roundedBorder)
         .frame(width: 580, height: 620)
         .onAppear(perform: load)
+        .confirmationDialog(
+            "Delete \(activity?.title ?? "this activity")?",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete activity", role: .destructive) {
+                if let a = activity {
+                    if let ws = a.workspace { ctx.delete(ws) }
+                    ctx.delete(a)
+                    try? ctx.save()
+                }
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The activity and its workspace resources will be removed. Historical sessions and weekly plans are kept.")
+        }
     }
 
     private func group<C: View>(_ name: String, @ViewBuilder _ c: () -> C) -> some View {
@@ -81,7 +110,7 @@ struct ActivityEditor: View {
         title = a.title; category = a.category ?? ""; objective = a.weeklyObjective ?? ""
         icon = a.icon ?? icon; hex = a.accentHex ?? hex; minutes = a.timerMinutes; autoStart = a.autoStartTimer
         res = (a.workspace?.resources ?? []).sorted { $0.sortOrder < $1.sortOrder }.map {
-            DraftRes(type: $0.type, name: $0.name, path: $0.path, url: $0.url, bundleID: $0.applicationIdentifier, bookmark: $0.securityScopedBookmark) }
+            DraftRes(existingID: $0.id, type: $0.type, name: $0.name, path: $0.path, url: $0.url, bundleID: $0.applicationIdentifier, bookmark: $0.securityScopedBookmark) }
     }
 
     private func addURL() {
@@ -120,18 +149,42 @@ struct ActivityEditor: View {
                 ctx.insert(w)
                 a.workspace = w
             } else {
-                a.workspace?.name = trimmedTitle
-                a.workspace?.updatedAt = .now
+                // Remove resources the user explicitly deleted in the editor.
+                if let ws = a.workspace {
+                    for existing in Array(ws.resources) { ctx.delete(existing) }
+                    ws.resources = []
+                    ws.name = trimmedTitle
+                    ws.updatedAt = .now
+                }
             }
         } else {
             let ws = a.workspace ?? { let w = Workspace(name: trimmedTitle); ctx.insert(w); a.workspace = w; return w }()
-            ws.name = trimmedTitle; ws.updatedAt = .now
-            for r in Array(ws.resources) { ctx.delete(r) }
-            ws.resources = []
-            for (i, d) in res.enumerated() {
-                let r = Resource(type: d.type, name: d.name, path: d.path, url: d.url, bundleID: d.bundleID, sortOrder: i)
-                r.securityScopedBookmark = d.bookmark; ws.resources.append(r)
+            ws.updatedAt = .now
+            let existingByID = Dictionary(uniqueKeysWithValues: ws.resources.map { ($0.id, $0) })
+            let keptIDs = Set(res.compactMap(\.existingID))
+            for old in Array(ws.resources) where !keptIDs.contains(old.id) {
+                ctx.delete(old)
             }
+            var updated: [Resource] = []
+            for (i, d) in res.enumerated() {
+                if let id = d.existingID, let existing = existingByID[id] {
+                    existing.name = d.name
+                    existing.path = d.path
+                    existing.url = d.url
+                    existing.applicationIdentifier = d.bundleID
+                    existing.securityScopedBookmark = d.bookmark
+                    existing.sortOrder = i
+                    existing.updatedAt = .now
+                    updated.append(existing)
+                } else {
+                    let r = Resource(type: d.type, name: d.name, path: d.path, url: d.url, bundleID: d.bundleID, sortOrder: i)
+                    r.securityScopedBookmark = d.bookmark
+                    r.workspace = ws
+                    ctx.insert(r)
+                    updated.append(r)
+                }
+            }
+            ws.resources = updated
         }
         try? ctx.save()
         if isNew { onCreated?(a) }

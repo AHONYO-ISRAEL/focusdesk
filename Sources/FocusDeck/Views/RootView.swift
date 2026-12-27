@@ -21,6 +21,7 @@ enum Section: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @Query(sort: \Activity.title) private var allActivities: [Activity]
+    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @Environment(\.modelContext) private var ctx
 
     @State private var section: Section = .home
@@ -128,6 +129,11 @@ struct RootView: View {
                 }
             )
         }
+        .onAppear {
+            if let pending = router.consume() {
+                handleDeepLink(pending)
+            }
+        }
         .onChange(of: router.pendingLink) { _, newLink in
             guard newLink != nil, let link = router.consume() else { return }
             handleDeepLink(link)
@@ -143,7 +149,7 @@ struct RootView: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
             }
-            .frame(width: 580, height: 420)
+            .frame(width: 680, height: 560)
             .background(Theme.bg)
         }
     }
@@ -193,6 +199,37 @@ struct RootView: View {
             }
 
             Spacer()
+
+            if let profile = profiles.first {
+                Button {
+                    showSettings = true
+                } label: {
+                    HStack(spacing: 9) {
+                        ProfileAvatarView(
+                            name: profile.name,
+                            avatarKind: profile.avatarKind,
+                            avatarPreset: profile.avatarPreset,
+                            avatarFilename: profile.avatarFilename,
+                            size: 26
+                        )
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(profile.name)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                            Text("@\(profile.username)")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.textMuted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(Theme.bg.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.stroke))
+                }
+                .buttonStyle(.plain)
+            }
 
             Divider().overlay(Theme.stroke).padding(.vertical, 6)
 
